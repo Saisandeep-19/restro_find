@@ -23,6 +23,7 @@ def get_platform_prices(
             MenuItemPrice.platform_fee,
             MenuItemPrice.tax,
             RestaurantPlatform.restaurant_id,
+            RestaurantPlatform.restaurant_url.label("restaurant_url"),
         )
         .join(
             RestaurantPlatform,

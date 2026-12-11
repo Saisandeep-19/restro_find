@@ -1,6 +1,7 @@
 from decimal import Decimal
 from pydantic import BaseModel
 
+
 class ComparisonResult(BaseModel):
     platform: str
     item_name: str
@@ -12,3 +13,4 @@ class ComparisonResult(BaseModel):
     discount: Decimal
     offer: str | None
     effective_price: Decimal
+    restaurant_url: str | None = None

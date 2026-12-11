@@ -1,3 +1,4 @@
+
 from decimal import Decimal
 from backend.utils.price import calculate_discount, calculate_effective_price
 
@@ -6,7 +7,6 @@ def compare_prices(platform_prices: list[dict]) -> list[dict]:
     results = []
 
     for platform in platform_prices:
-
         subtotal = Decimal(str(platform["price"]))
         best_discount = Decimal("0")
         best_offer = None
@@ -43,12 +43,9 @@ def compare_prices(platform_prices: list[dict]) -> list[dict]:
                 "platform_fee": platform["platform_fee"],
                 "tax": platform["tax"],
                 "discount": best_discount,
-                "offer": (
-                    best_offer.title
-                    if best_offer
-                    else None
-                ),
+                "offer": best_offer.title if best_offer else None,
                 "effective_price": final_price,
+                "restaurant_url": platform.get("restaurant_url"),
             }
         )
 

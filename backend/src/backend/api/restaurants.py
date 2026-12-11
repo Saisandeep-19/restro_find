@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from backend.core.database import get_db
@@ -19,15 +19,40 @@ router = APIRouter(
 )
 
 
+
+
 @router.get(
     "/",
     response_model=list[RestaurantSummary],
 )
 def list_restaurants(
+    search: str | None = None,
+    category: str | None = None,
+    min_rating: float | None = None,
+    location: str | None = None,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    sort_by: str = Query(default="name", pattern="^(name|rating)$"),
+    sort_order: str = Query(default="asc", pattern="^(asc|desc)$"),
     db: Session = Depends(get_db),
 ):
-    return get_restaurants(db)
+    if min_rating is not None and not 0 <= min_rating <= 5:
+        raise HTTPException(
+            status_code=400,
+            detail="Rating must be between 0 and 5",
+        )
 
+    return get_restaurants(
+        db,
+        search=search,
+        category=category,
+        min_rating=min_rating,
+        location=location,
+        limit=limit,
+        offset=offset,
+        sort_by=sort_by,
+        sort_order=sort_order,
+    )
 
 @router.get(
     "/{restaurant_id}",
@@ -49,7 +74,6 @@ def restaurant_details(
         )
 
     return restaurant
-
 
 @router.get(
     "/{restaurant_id}/menu",
