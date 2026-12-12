@@ -7,10 +7,10 @@ interface Props {
 
 function SearchBar({ search, setSearch, onSearch }: Props) {
   return (
-    <div className="flex flex-col sm:flex-row gap-3 bg-white p-2 rounded-2xl shadow-lg border border-orange-100">
+    <div className="flex flex-col gap-2 rounded-2xl border border-orange-100 bg-white p-2 shadow-lg sm:flex-row sm:items-center">
 
-      <div className="flex flex-1 items-center gap-3 px-4">
-        <span className="text-2xl">🔍</span>
+      <div className="flex min-w-0 flex-1 items-center gap-3 px-3">
+        <span className="text-xl" aria-hidden="true">🔍</span>
 
         <input
           type="text"
@@ -20,17 +20,16 @@ function SearchBar({ search, setSearch, onSearch }: Props) {
             if (e.key === 'Enter') onSearch()
           }}
           placeholder="Search restaurants..."
-          className="w-full py-4 outline-none text-gray-800 placeholder:text-gray-400 bg-transparent"
+          className="min-w-0 w-full bg-transparent py-3 text-base text-gray-800 outline-none placeholder:text-gray-400 sm:py-4"
         />
       </div>
 
       <button
         onClick={onSearch}
-        className="bg-orange-600 text-white px-9 py-4 rounded-xl font-semibold hover:bg-orange-700 transition shadow-sm"
+        className="w-full rounded-xl bg-orange-600 px-6 py-3 font-semibold text-white shadow-sm transition hover:bg-orange-700 sm:w-auto sm:px-9 sm:py-4"
       >
         Search Restaurants
       </button>
-
     </div>
   )
 }
