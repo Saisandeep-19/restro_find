@@ -1,10 +1,13 @@
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from backend.models.price import MenuItemPrice
 from backend.models.restaurant_platform import RestaurantPlatform
 from backend.models.menu_item import MenuItem
 from backend.models.platform import Platform
 from backend.models.offer import Offer
+
 
 def get_platform_prices(
     db: Session,
@@ -61,19 +64,18 @@ def get_platform_prices(
 
         offers = db.execute(offer_stmt).scalars().all()
 
-        results.append(
-            {
-                "platform_id": row.platform_id,
-                "platform": row.platform,
-                "menu_item_id": row.menu_item_id,
-                "item_name": row.item_name,
-                "price": row.price,
-                "delivery_fee": row.delivery_fee,
-                "packaging_fee": row.packaging_fee,
-                "platform_fee": row.platform_fee,
-                "tax": row.tax,
-                "offers": offers,
-            }
-        )
+        results.append({
+            "platform_id": row.platform_id,
+            "platform": row.platform,
+            "menu_item_id": row.menu_item_id,
+            "item_name": row.item_name,
+            "price": row.price,
+            "delivery_fee": row.delivery_fee,
+            "packaging_fee": row.packaging_fee,
+            "platform_fee": row.platform_fee,
+            "tax": row.tax,
+            "restaurant_url": row.restaurant_url,
+            "offers": offers,
+        })
 
     return results

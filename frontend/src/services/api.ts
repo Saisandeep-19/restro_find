@@ -34,16 +34,23 @@ export interface ComparisonResult {
   platform_fee: string
   tax: string
   discount: string
-  offer: string
+  offer: string | null
+  coupon_code: string | null
   effective_price: string
   restaurant_url: string | null
-  image_url: string | null
 }
 
-export const getPriceComparison = async (menuItemId: number) => {
+export const getPriceComparison = async (
+  menuItemId: number,
+  couponCode?: string
+) => {
   const response = await api.get<ComparisonResult[]>(
-    `/comparison/${menuItemId}`
+    `/comparison/${menuItemId}/`,
+    {
+      params: couponCode ? { coupon_code: couponCode } : {},
+    }
   )
+
   return response.data
 }
 

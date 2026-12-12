@@ -38,26 +38,59 @@ function Comparison() {
   const [results, setResults] = useState<ComparisonResult[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupon, setAppliedCoupon] = useState('')
+
+  const fetchComparison = async (couponCode?: string) => {
+    if (!menuItemId || !Number.isInteger(Number(menuItemId)) || Number(menuItemId) <= 0) {
+      setError('Invalid menu item.')
+      setLoading(false)
+      return
+    }
+
+    try {
+      setLoading(true)
+      setError('')
+
+      const data = await getPriceComparison(
+        Number(menuItemId),
+        couponCode
+      )
+
+      setResults(data)
+      setAppliedCoupon(couponCode || '')
+    } catch (err: any) {
+      const message =
+        err.response?.data?.detail ||
+        'Unable to load price comparison. Please try again.'
+
+      setError(message)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   useEffect(() => {
-    const fetchComparison = async () => {
-      try {
-        setLoading(true)
-        setError('')
-
-        const data = await getPriceComparison(Number(menuItemId))
-        setResults(data)
-      } catch {
-        setError('Unable to load price comparison. Please try again.')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    if (menuItemId) {
-      fetchComparison()
-    }
+    fetchComparison()
   }, [menuItemId])
+
+  const handleApplyCoupon = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const code = couponInput.trim()
+
+    if (!code) {
+      setError('Please enter a coupon code.')
+      return
+    }
+
+    await fetchComparison(code)
+  }
+
+  const handleClearCoupon = async () => {
+    setCouponInput('')
+    await fetchComparison()
+  }
 
   const sortedResults = [...results].sort(
     (a, b) => Number(a.effective_price) - Number(b.effective_price)
@@ -70,7 +103,7 @@ function Comparison() {
     ? Number(highest.effective_price) - Number(cheapest.effective_price)
     : 0
 
-  if (loading) {
+  if (loading && results.length === 0) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
@@ -83,7 +116,7 @@ function Comparison() {
     )
   }
 
-  if (error) {
+  if (error && results.length === 0) {
     return (
       <div className="page-container py-20 text-center">
         <p className="mb-4 text-lg font-semibold text-red-600">{error}</p>
@@ -145,6 +178,61 @@ function Comparison() {
       </section>
 
       <main className="page-container py-10">
+        {/* Coupon section */}
+        <section className="surface-card mb-8 p-5 sm:p-6">
+          <h2 className="text-xl font-bold text-stone-800">
+            Have a coupon code?
+          </h2>
+
+          <p className="mt-1 text-sm text-stone-500">
+            Apply a coupon to check whether you can get a better deal.
+          </p>
+
+          <form
+            onSubmit={handleApplyCoupon}
+            className="mt-4 flex flex-col gap-3 sm:flex-row"
+          >
+            <input
+              type="text"
+              value={couponInput}
+              onChange={(event) => setCouponInput(event.target.value)}
+              placeholder="Enter coupon code"
+              className="min-w-0 flex-1 rounded-xl border border-stone-300 px-4 py-3 text-stone-800 outline-none transition focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+            />
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="rounded-xl bg-orange-500 px-6 py-3 font-semibold text-white transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {loading ? 'Applying...' : 'Apply Coupon'}
+            </button>
+
+            {appliedCoupon && (
+              <button
+                type="button"
+                onClick={handleClearCoupon}
+                disabled={loading}
+                className="rounded-xl border border-stone-300 px-6 py-3 font-semibold text-stone-600 transition hover:bg-stone-100 disabled:opacity-60"
+              >
+                Clear
+              </button>
+            )}
+          </form>
+
+          {error && (
+            <p className="mt-3 text-sm font-medium text-red-600">
+              {error}
+            </p>
+          )}
+
+          {appliedCoupon && !error && (
+            <p className="mt-3 text-sm font-semibold text-green-700">
+              ✓ Coupon "{appliedCoupon}" applied successfully.
+            </p>
+          )}
+        </section>
+
         {/* Best deal */}
         {cheapest && (
           <section className="mb-10 rounded-2xl border border-green-200 bg-green-50 p-6">
@@ -168,9 +256,11 @@ function Comparison() {
                 <p className="text-sm font-medium text-stone-500">
                   Final price
                 </p>
+
                 <p className="text-4xl font-extrabold text-green-700">
                   {formatPrice(cheapest.effective_price)}
                 </p>
+
                 {savings > 0 && (
                   <p className="mt-1 text-sm font-semibold text-green-700">
                     Save {formatPrice(savings)}
@@ -273,9 +363,16 @@ function Comparison() {
                       <p className="text-xs font-bold uppercase tracking-wide text-orange-600">
                         Available offer
                       </p>
+
                       <p className="mt-1 text-sm font-medium text-orange-800">
                         {item.offer}
                       </p>
+
+                      {item.coupon_code && (
+                        <p className="mt-1 text-xs font-semibold text-orange-700">
+                          Coupon: {item.coupon_code}
+                        </p>
+                      )}
                     </div>
                   )}
 
