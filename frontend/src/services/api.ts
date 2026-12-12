@@ -37,6 +37,7 @@ export interface ComparisonResult {
   offer: string
   effective_price: string
   restaurant_url: string | null
+  image_url: string | null
 }
 
 export const getPriceComparison = async (menuItemId: number) => {

@@ -3,9 +3,38 @@ import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { getPriceComparison } from '../services/api'
 import type { ComparisonResult } from '../services/api'
+import PlatformBadge from '../components/PlatformBadge'
+
+function isValidPlatformUrl(platform: string, url: string | null) {
+  if (!url) return false
+
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+
+    if (parsed.protocol !== 'https:') return false
+
+    if (platform.toLowerCase() === 'swiggy') {
+      return host === 'swiggy.com' || host.endsWith('.swiggy.com')
+    }
+
+    if (platform.toLowerCase() === 'zomato') {
+      return host === 'zomato.com' || host.endsWith('.zomato.com')
+    }
+
+    return false
+  } catch {
+    return false
+  }
+}
+
+function formatPrice(value: string | number) {
+  return `₹${Number(value).toFixed(2)}`
+}
 
 function Comparison() {
   const { menuItemId } = useParams()
+
   const [results, setResults] = useState<ComparisonResult[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -15,161 +44,313 @@ function Comparison() {
       try {
         setLoading(true)
         setError('')
+
         const data = await getPriceComparison(Number(menuItemId))
         setResults(data)
       } catch {
-        setError('Unable to load price comparison.')
+        setError('Unable to load price comparison. Please try again.')
       } finally {
         setLoading(false)
       }
     }
 
-    fetchComparison()
+    if (menuItemId) {
+      fetchComparison()
+    }
   }, [menuItemId])
-
-  if (loading) return <p className="p-8">Loading comparison...</p>
-  if (error) return <p className="p-8 text-red-600">{error}</p>
-  if (results.length === 0) {
-    return <p className="p-8">No comparison data available.</p>
-  }
 
   const sortedResults = [...results].sort(
     (a, b) => Number(a.effective_price) - Number(b.effective_price)
   )
 
-  const cheapest = Number(sortedResults[0].effective_price)
-  const highest = Number(sortedResults[sortedResults.length - 1].effective_price)
-  const savings = highest - cheapest
+  const cheapest = sortedResults[0]
+  const highest = sortedResults[sortedResults.length - 1]
 
-  const formatPrice = (price: string) =>
-    `₹${Number(price).toFixed(2)}`
+  const savings = cheapest && highest
+    ? Number(highest.effective_price) - Number(cheapest.effective_price)
+    : 0
 
-  const openPlatform = (url: string) => {
-    try {
-      const parsedUrl = new URL(url)
+  if (loading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="text-center">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-orange-200 border-t-orange-500" />
+          <p className="font-medium text-stone-600">
+            Comparing prices across platforms...
+          </p>
+        </div>
+      </div>
+    )
+  }
 
-      if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
-        window.open(parsedUrl.href, '_blank', 'noopener,noreferrer')
-      }
-    } catch {
-      return
-    }
+  if (error) {
+    return (
+      <div className="page-container py-20 text-center">
+        <p className="mb-4 text-lg font-semibold text-red-600">{error}</p>
+        <Link
+          to="/"
+          className="font-semibold text-orange-600 hover:text-orange-700"
+        >
+          Go back home
+        </Link>
+      </div>
+    )
+  }
+
+  if (results.length === 0) {
+    return (
+      <div className="page-container py-20 text-center">
+        <div className="mb-4 text-5xl">🍽️</div>
+        <h2 className="mb-2 text-2xl font-bold text-stone-800">
+          No comparison available
+        </h2>
+        <p className="mb-6 text-stone-500">
+          We couldn't find platform prices for this menu item.
+        </p>
+        <Link
+          to="/"
+          className="rounded-xl bg-orange-500 px-6 py-3 font-semibold text-white hover:bg-orange-600"
+        >
+          Explore restaurants
+        </Link>
+      </div>
+    )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 px-6 py-10">
-      <div className="max-w-6xl mx-auto">
-        <Link to="/" className="text-orange-600 hover:underline">
-          ← Back to Home
-        </Link>
+    <div className="min-h-screen bg-stone-50">
+      {/* Header */}
+      <section className="bg-gradient-to-r from-orange-500 to-orange-600 px-4 py-12 text-white">
+        <div className="page-container">
+          <Link
+            to="/"
+            className="mb-5 inline-block text-sm text-orange-100 hover:text-white"
+          >
+            ← Back to restaurants
+          </Link>
 
-        <div className="mt-6 mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">
-            Price Comparison
+          <p className="mb-2 text-sm font-semibold uppercase tracking-widest text-orange-100">
+            RestroFind Price Comparison
+          </p>
+
+          <h1 className="text-3xl font-extrabold md:text-4xl">
+            Compare. Save. Enjoy.
           </h1>
-          <p className="text-gray-600 mt-2">
-            {results[0].item_name}
+
+          <p className="mt-3 max-w-xl text-orange-50">
+            Compare the final payable price across platforms and find the
+            better deal for your favourite food.
           </p>
         </div>
+      </section>
 
-        <div className="bg-green-50 border border-green-200 rounded-xl p-5 mb-8">
-          <p className="text-green-700 font-semibold">
-            Best price available
-          </p>
-          <h2 className="text-2xl font-bold text-green-800 mt-1">
-            {formatPrice(sortedResults[0].effective_price)}
-          </h2>
-          <p className="text-green-700 mt-2">
-            {savings > 0
-              ? `You save ${formatPrice(String(savings))} with ${sortedResults[0].platform}.`
-              : 'This is the lowest available price.'}
-          </p>
-        </div>
+      <main className="page-container py-10">
+        {/* Best deal */}
+        {cheapest && (
+          <section className="mb-10 rounded-2xl border border-green-200 bg-green-50 p-6">
+            <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+              <div>
+                <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-green-100 px-3 py-1 text-sm font-bold text-green-700">
+                  <span>✓</span>
+                  Best available price
+                </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {sortedResults.map((item, index) => (
-            <div
-              key={item.platform}
-              className={`bg-white rounded-xl shadow-sm border p-6 ${
-                index === 0 ? 'border-green-500 border-2' : 'border-gray-200'
-              }`}
-            >
-              <div className="flex justify-between items-center mb-5">
-                <h2 className="text-xl font-bold">
-                  {item.platform}
+                <h2 className="text-2xl font-extrabold text-stone-800">
+                  {cheapest.platform}
                 </h2>
 
-                {index === 0 && (
-                  <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-sm font-semibold">
-                    Best Deal
-                  </span>
+                <p className="mt-1 text-sm text-stone-600">
+                  Lowest final payable amount among the available results.
+                </p>
+              </div>
+
+              <div className="sm:text-right">
+                <p className="text-sm font-medium text-stone-500">
+                  Final price
+                </p>
+                <p className="text-4xl font-extrabold text-green-700">
+                  {formatPrice(cheapest.effective_price)}
+                </p>
+                {savings > 0 && (
+                  <p className="mt-1 text-sm font-semibold text-green-700">
+                    Save {formatPrice(savings)}
+                  </p>
                 )}
               </div>
+            </div>
+          </section>
+        )}
 
-              <div className="space-y-3 text-gray-700">
-                <div className="flex justify-between">
-                  <span>Item Price</span>
-                  <span>{formatPrice(item.price)}</span>
-                </div>
+        {/* Comparison heading */}
+        <div className="mb-6">
+          <h2 className="section-heading">Platform-wise comparison</h2>
+          <p className="mt-2 text-sm text-stone-500">
+            Prices are sorted from lowest to highest final payable amount.
+          </p>
+        </div>
 
-                <div className="flex justify-between">
-                  <span>Delivery Fee</span>
-                  <span>{formatPrice(item.delivery_fee)}</span>
-                </div>
+        {/* Platform cards */}
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          {sortedResults.map((item, index) => {
+            const canVisit = isValidPlatformUrl(
+              item.platform,
+              item.restaurant_url
+            )
 
-                <div className="flex justify-between">
-                  <span>Packaging Fee</span>
-                  <span>{formatPrice(item.packaging_fee)}</span>
-                </div>
+            const isCheapest = index === 0
 
-                <div className="flex justify-between">
-                  <span>Platform Fee</span>
-                  <span>{formatPrice(item.platform_fee)}</span>
-                </div>
-
-                <div className="flex justify-between">
-                  <span>Tax</span>
-                  <span>{formatPrice(item.tax)}</span>
-                </div>
-
-                <div className="flex justify-between text-green-600">
-                  <span>Discount</span>
-                  <span>-{formatPrice(item.discount)}</span>
-                </div>
-
-                <p className="text-sm text-orange-600">
-                  Offer: {item.offer || 'No offer available'}
-                </p>
-
-                <hr className="border-gray-200" />
-
-                <div className="flex justify-between text-lg font-bold">
-                  <span>Final Price</span>
-                  <span className="text-orange-600">
-                    {formatPrice(item.effective_price)}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                onClick={() => {
-                  if (item.restaurant_url) {
-                    openPlatform(item.restaurant_url)
-                  }
-                }}
-                disabled={!item.restaurant_url}
-                className={`w-full mt-6 py-3 rounded-lg font-semibold ${
-                  item.restaurant_url
-                    ? 'bg-orange-600 text-white hover:bg-orange-700'
-                    : 'bg-gray-200 text-gray-500 cursor-not-allowed'
+            return (
+              <div
+                key={`${item.platform}-${index}`}
+                className={`surface-card overflow-hidden ${
+                  isCheapest ? 'border-2 border-green-400' : ''
                 }`}
               >
-                {item.restaurant_url ? 'Visit Platform' : 'Link Not Available'}
-              </button>
-            </div>
-          ))}
+                {/* Card header */}
+                <div className="flex items-center justify-between border-b border-stone-100 p-5">
+                  <PlatformBadge platform={item.platform} />
+
+                  {isCheapest && (
+                    <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-700">
+                      BEST DEAL
+                    </span>
+                  )}
+                </div>
+
+                <div className="p-5">
+                  <h3 className="mb-5 text-lg font-bold text-stone-800">
+                    {item.item_name}
+                  </h3>
+
+                  {/* Price breakdown */}
+                  <div className="space-y-4">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-stone-500">Item price</span>
+                      <span className="font-semibold text-stone-800">
+                        {formatPrice(item.price)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between text-sm">
+                      <span className="text-stone-500">Delivery fee</span>
+                      <span className="font-semibold text-stone-800">
+                        {formatPrice(item.delivery_fee)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between text-sm">
+                      <span className="text-stone-500">Packaging fee</span>
+                      <span className="font-semibold text-stone-800">
+                        {formatPrice(item.packaging_fee)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between text-sm">
+                      <span className="text-stone-500">Platform fee</span>
+                      <span className="font-semibold text-stone-800">
+                        {formatPrice(item.platform_fee)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between text-sm">
+                      <span className="text-stone-500">Taxes</span>
+                      <span className="font-semibold text-stone-800">
+                        {formatPrice(item.tax)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between text-sm">
+                      <span className="text-green-700">Discount</span>
+                      <span className="font-semibold text-green-700">
+                        -{formatPrice(item.discount)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Offer */}
+                  {item.offer && (
+                    <div className="mt-5 rounded-xl bg-orange-50 p-3">
+                      <p className="text-xs font-bold uppercase tracking-wide text-orange-600">
+                        Available offer
+                      </p>
+                      <p className="mt-1 text-sm font-medium text-orange-800">
+                        {item.offer}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Final price */}
+                  <div className="mt-6 flex items-center justify-between border-t border-dashed border-stone-300 pt-5">
+                    <span className="font-bold text-stone-700">
+                      Final payable
+                    </span>
+
+                    <span
+                      className={`text-2xl font-extrabold ${
+                        isCheapest ? 'text-green-700' : 'text-stone-900'
+                      }`}
+                    >
+                      {formatPrice(item.effective_price)}
+                    </span>
+                  </div>
+
+                  {/* Visit platform */}
+                  <button
+                    onClick={() => {
+                      if (canVisit && item.restaurant_url) {
+                        window.open(
+                          item.restaurant_url,
+                          '_blank',
+                          'noopener,noreferrer'
+                        )
+                      }
+                    }}
+                    disabled={!canVisit}
+                    className={`mt-6 w-full rounded-xl px-4 py-3 font-semibold transition ${
+                      canVisit
+                        ? 'bg-orange-500 text-white hover:bg-orange-600'
+                        : 'cursor-not-allowed bg-stone-200 text-stone-500'
+                    }`}
+                  >
+                    {canVisit ? 'Visit Platform →' : 'Link unavailable'}
+                  </button>
+
+                  {!canVisit && (
+                    <p className="mt-2 text-center text-xs text-stone-400">
+                      A verified restaurant listing link is not available yet.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )
+          })}
         </div>
-      </div>
+
+        {/* Savings information */}
+        {sortedResults.length > 1 && (
+          <section className="mt-10 rounded-2xl bg-white p-6 shadow-sm">
+            <h2 className="mb-3 text-xl font-bold text-stone-800">
+              Your potential savings
+            </h2>
+
+            <p className="text-stone-600">
+              By choosing <strong>{cheapest.platform}</strong> instead of{' '}
+              <strong>{highest.platform}</strong>, you could save{' '}
+              <strong className="text-green-700">
+                {formatPrice(savings)}
+              </strong>{' '}
+              on this order based on the currently available comparison data.
+            </p>
+          </section>
+        )}
+
+        {/* Disclaimer */}
+        <p className="mt-8 text-center text-xs text-stone-400">
+          Prices and offers are based on the data currently available in
+          RestroFind. Actual checkout prices may vary by location, account,
+          restaurant and time.
+        </p>
+      </main>
     </div>
   )
 }

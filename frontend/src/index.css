@@ -1,2 +1,66 @@
 
 @import "tailwindcss";
+
+:root {
+  font-family: Inter, system-ui, Arial, sans-serif;
+  color: #292524;
+  background: #fafaf9;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: #fafaf9;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: #fed7aa;
+  color: #7c2d12;
+}
+
+.page-container {
+  width: min(1180px, calc(100% - 32px));
+  margin-inline: auto;
+}
+
+.section-heading {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: #292524;
+}
+
+.surface-card {
+  background: white;
+  border: 1px solid #e7e5e4;
+  border-radius: 18px;
+  box-shadow: 0 4px 18px rgba(41, 37, 36, 0.04);
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.surface-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 28px rgba(41, 37, 36, 0.08);
+}
+
+@media (max-width: 640px) {
+  .page-container {
+    width: calc(100% - 24px);
+  }
+}

@@ -8,6 +8,7 @@ export interface Restaurant {
   longitude: number | null
   rating: number | null
   review_count: number
+  image_url: string | null
 }
 
 export interface MenuItem {
@@ -17,4 +18,5 @@ export interface MenuItem {
   category: string | null
   base_price: number
   is_available: boolean
+  image_url: string | null
 }

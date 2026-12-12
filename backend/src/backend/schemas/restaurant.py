@@ -1,3 +1,4 @@
+
 from decimal import Decimal
 from pydantic import BaseModel
 
@@ -11,6 +12,7 @@ class RestaurantSummary(BaseModel):
     longitude: float
     rating: float | None
     review_count: int
+    image_url: str | None = None
 
 
 class RestaurantDetail(RestaurantSummary):
@@ -24,3 +26,4 @@ class MenuItemResponse(BaseModel):
     category: str | None
     base_price: Decimal
     is_available: bool
+    image_url: str | None = None
