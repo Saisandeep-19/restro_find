@@ -8,6 +8,7 @@ import {
 } from '../services/api'
 import type { DiscoveredRestaurant, Restaurant } from '../types/restaurant'
 import type { RestaurantFilters } from '../services/api'
+import RestaurantMap from '../components/RestaurantMap'
 
 function Home() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
@@ -26,6 +27,10 @@ function Home() {
   const [locationLoading, setLocationLoading] = useState(false)
   const [locationError, setLocationError] = useState('')
   const [nearbyMode, setNearbyMode] = useState(false)
+  const [currentLocation, setCurrentLocation] = useState<{
+    latitude: number
+    longitude: number
+  } | null>(null)
 
   const fetchRestaurants = useCallback(
     async (filters: RestaurantFilters = {}) => {
@@ -92,9 +97,14 @@ function Home() {
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         try {
+          const latitude = position.coords.latitude
+          const longitude = position.coords.longitude
+
+          setCurrentLocation({ latitude, longitude })
+
           const data = await getDiscoveredRestaurants(
-            position.coords.latitude,
-            position.coords.longitude,
+            latitude,
+            longitude,
             10,
             50
           )
@@ -325,6 +335,18 @@ function Home() {
             >
               Try Again
             </button>
+          </div>
+        )}
+
+        {/* Nearby Restaurants Map */}
+        {!loading && !locationLoading && nearbyMode && currentLocation && (
+          <div className="mb-8 overflow-hidden rounded-2xl border border-gray-200 shadow-sm">
+            <RestaurantMap
+              key={`${currentLocation.latitude}-${currentLocation.longitude}`}
+              latitude={currentLocation.latitude}
+              longitude={currentLocation.longitude}
+              restaurants={discoveredRestaurants}
+            />
           </div>
         )}
 
