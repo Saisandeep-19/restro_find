@@ -1,65 +1,133 @@
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import SearchBar from '../components/SearchBar'
 import RestaurantCard from '../components/RestaurantCard'
-import { getRestaurants } from '../services/api'
-import type { Restaurant } from '../types/restaurant'
+import {
+  getRestaurants,
+  getDiscoveredRestaurants,
+} from '../services/api'
+import type { DiscoveredRestaurant, Restaurant } from '../types/restaurant'
+import type { RestaurantFilters } from '../services/api'
 
 function Home() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
+  const [discoveredRestaurants, setDiscoveredRestaurants] =
+    useState<DiscoveredRestaurant[]>([])
+
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
   const [minRating, setMinRating] = useState('')
+  const [location, setLocation] = useState('')
+  const [sortBy, setSortBy] = useState<'name' | 'rating'>('name')
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
+
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [locationLoading, setLocationLoading] = useState(false)
+  const [locationError, setLocationError] = useState('')
+  const [nearbyMode, setNearbyMode] = useState(false)
 
-  const fetchRestaurants = async (
-    filters: {
-      search?: string
-      category?: string
-      min_rating?: string
-    } = {
-      search: search || undefined,
-      category: category || undefined,
-      min_rating: minRating || undefined,
-    }
-  ) => {
-    try {
-      setLoading(true)
-      setError('')
-
-      const data = await getRestaurants(filters)
-      setRestaurants(data)
-    } catch {
-      setError('Unable to load restaurants. Please try again.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    const loadRestaurants = async () => {
+  const fetchRestaurants = useCallback(
+    async (filters: RestaurantFilters = {}) => {
       try {
         setLoading(true)
         setError('')
 
-        const data = await getRestaurants()
+        const data = await getRestaurants(filters)
         setRestaurants(data)
       } catch {
         setError('Unable to load restaurants. Please try again.')
       } finally {
         setLoading(false)
       }
-    }
+    },
+    []
+  )
 
-    loadRestaurants()
-  }, [])
+  useEffect(() => {
+    fetchRestaurants({})
+  }, [fetchRestaurants])
+
+  const applyFilters = () => {
+    setNearbyMode(false)
+    setLocationError('')
+    setDiscoveredRestaurants([])
+
+    fetchRestaurants({
+      search: search.trim() || undefined,
+      category: category || undefined,
+      min_rating: minRating || undefined,
+      location: location.trim() || undefined,
+      sort_by: sortBy,
+      sort_order: sortOrder,
+    })
+  }
 
   const clearFilters = () => {
     setSearch('')
     setCategory('')
     setMinRating('')
+    setLocation('')
+    setSortBy('name')
+    setSortOrder('asc')
+    setNearbyMode(false)
+    setLocationError('')
+    setDiscoveredRestaurants([])
+
     fetchRestaurants({})
+  }
+
+  const handleUseMyLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationError('Geolocation is not supported by your browser.')
+      return
+    }
+
+    setLocationLoading(true)
+    setLocationError('')
+    setError('')
+    setNearbyMode(false)
+    setDiscoveredRestaurants([])
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const data = await getDiscoveredRestaurants(
+            position.coords.latitude,
+            position.coords.longitude,
+            10,
+            50
+          )
+
+          setDiscoveredRestaurants(data)
+          setNearbyMode(true)
+        } catch (error) {
+          console.error('OSM discovery error:', error)
+
+          setLocationError(
+            'Unable to discover nearby restaurants. Please try again.'
+          )
+        } finally {
+          setLocationLoading(false)
+        }
+      },
+      (error) => {
+        console.error('GPS error:', error)
+
+        setLocationError(
+          error.code === error.PERMISSION_DENIED
+            ? 'Please allow location access to find nearby restaurants.'
+            : 'Unable to get your location. Please try again.'
+        )
+
+        setLocationLoading(false)
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 60000,
+      }
+    )
   }
 
   return (
@@ -89,9 +157,28 @@ function Home() {
             <SearchBar
               search={search}
               setSearch={setSearch}
-              onSearch={() => fetchRestaurants()}
+              onSearch={applyFilters}
             />
           </div>
+
+          {/* GPS Location Button */}
+          <div className="mt-5">
+            <button
+              onClick={handleUseMyLocation}
+              disabled={locationLoading}
+              className="rounded-xl border border-orange-300 bg-white px-6 py-3 font-semibold text-orange-700 shadow-sm transition hover:bg-orange-50 disabled:opacity-60"
+            >
+              {locationLoading
+                ? 'Finding your location...'
+                : '📍 Use My Location'}
+            </button>
+          </div>
+
+          {locationError && (
+            <p className="mx-auto mt-3 max-w-xl text-sm text-red-600">
+              {locationError}
+            </p>
+          )}
 
           <div className="mt-7 flex flex-wrap justify-center gap-x-5 gap-y-3 text-xs text-gray-600 sm:mt-8 sm:gap-6 sm:text-sm">
             <span>✓ Compare food prices</span>
@@ -114,11 +201,15 @@ function Home() {
             </p>
 
             <h2 className="mt-2 text-3xl font-bold text-gray-900 sm:text-4xl">
-              Explore Restaurants
+              {nearbyMode
+                ? 'Nearby Restaurants'
+                : 'Explore Restaurants'}
             </h2>
 
             <p className="mt-3 text-sm text-gray-500 sm:text-base">
-              Find your next favourite meal.
+              {nearbyMode
+                ? 'Restaurants near your current location, discovered using OpenStreetMap.'
+                : 'Find your next favourite meal.'}
             </p>
           </div>
 
@@ -148,16 +239,52 @@ function Home() {
               <option value="4.5">4.5+ Stars</option>
             </select>
 
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="Enter location"
+              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-700 outline-none focus:ring-2 focus:ring-orange-500 lg:w-40"
+            />
+
+            <select
+              value={sortBy}
+              onChange={(e) =>
+                setSortBy(e.target.value as 'name' | 'rating')
+              }
+              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-700 outline-none focus:ring-2 focus:ring-orange-500 lg:w-auto"
+            >
+              <option value="name">Sort by Name</option>
+              <option value="rating">Sort by Rating</option>
+            </select>
+
+            <select
+              value={sortOrder}
+              onChange={(e) =>
+                setSortOrder(e.target.value as 'asc' | 'desc')
+              }
+              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-gray-700 outline-none focus:ring-2 focus:ring-orange-500 lg:w-auto"
+            >
+              <option value="asc">
+                {sortBy === 'rating' ? 'Lowest First' : 'A to Z'}
+              </option>
+              <option value="desc">
+                {sortBy === 'rating' ? 'Highest First' : 'Z to A'}
+              </option>
+            </select>
+
             <button
-              onClick={() => fetchRestaurants()}
-              className="w-full rounded-xl bg-orange-600 px-6 py-3 font-semibold text-white transition hover:bg-orange-700 lg:w-auto"
+              onClick={applyFilters}
+              disabled={loading || locationLoading}
+              className="w-full rounded-xl bg-orange-600 px-6 py-3 font-semibold text-white transition hover:bg-orange-700 disabled:opacity-60 lg:w-auto"
             >
               Apply Filters
             </button>
 
             <button
               onClick={clearFilters}
-              className="w-full rounded-xl border border-gray-200 bg-white px-5 py-3 text-gray-600 transition hover:bg-gray-100 lg:w-auto"
+              disabled={loading || locationLoading}
+              className="w-full rounded-xl border border-gray-200 bg-white px-5 py-3 text-gray-600 transition hover:bg-gray-100 disabled:opacity-60 lg:w-auto"
             >
               Clear
             </button>
@@ -167,29 +294,33 @@ function Home() {
         {/* Results Count */}
         <div className="mb-6 flex items-center justify-between">
           <p className="text-sm text-gray-500">
-            {loading
+            {loading || locationLoading
               ? 'Finding restaurants...'
-              : `${restaurants.length} restaurants found`}
+              : nearbyMode
+                ? `${discoveredRestaurants.length} nearby restaurants found`
+                : `${restaurants.length} restaurants found`}
           </p>
         </div>
 
         {/* Loading */}
-        {loading && (
+        {(loading || locationLoading) && (
           <div className="py-20 text-center">
             <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-orange-200 border-t-orange-600" />
             <p className="mt-4 text-gray-500">
-              Loading restaurants...
+              {locationLoading
+                ? 'Finding nearby restaurants...'
+                : 'Loading restaurants...'}
             </p>
           </div>
         )}
 
-        {/* Error */}
-        {!loading && error && (
+        {/* Database Error */}
+        {!loading && !locationLoading && error && !nearbyMode && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center sm:p-8">
             <p className="text-red-600">{error}</p>
 
             <button
-              onClick={() => fetchRestaurants()}
+              onClick={applyFilters}
               className="mt-4 rounded-lg bg-red-600 px-5 py-2 text-white transition hover:bg-red-700"
             >
               Try Again
@@ -197,31 +328,119 @@ function Home() {
           </div>
         )}
 
-        {/* Empty State */}
-        {!loading && !error && restaurants.length === 0 && (
-          <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center sm:p-12">
-            <div className="mb-4 text-5xl">🍽️</div>
+        {/* OSM Empty State */}
+        {!loading &&
+          !locationLoading &&
+          nearbyMode &&
+          discoveredRestaurants.length === 0 && (
+            <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center sm:p-12">
+              <div className="mb-4 text-5xl">🍽️</div>
 
-            <h3 className="text-xl font-bold text-gray-800">
-              No restaurants found
-            </h3>
+              <h3 className="text-xl font-bold text-gray-800">
+                No nearby restaurants found
+              </h3>
 
-            <p className="mt-2 text-gray-500">
-              Try changing your search or filters.
-            </p>
-          </div>
-        )}
+              <p className="mt-2 text-gray-500">
+                Try searching again or increasing the search radius later.
+              </p>
+            </div>
+          )}
 
-        {/* Restaurant Cards */}
-        {!loading && !error && restaurants.length > 0 && (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-7 lg:grid-cols-3">
-            {restaurants.map((restaurant) => (
-              <RestaurantCard
-                key={restaurant.id}
-                restaurant={restaurant}
-              />
-            ))}
-          </div>
+        {/* OSM Discovered Restaurant Cards */}
+        {!loading &&
+          !locationLoading &&
+          nearbyMode &&
+          discoveredRestaurants.length > 0 && (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-7 lg:grid-cols-3">
+              {discoveredRestaurants.map((restaurant) => (
+                <div
+                  key={restaurant.osm_id}
+                  className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                >
+                  <div className="mb-3 flex items-start justify-between gap-2">
+                    <h3 className="text-lg font-bold text-gray-900">
+                      {restaurant.name}
+                    </h3>
+
+                    <span className="shrink-0 rounded-full bg-orange-50 px-3 py-1 text-xs font-semibold text-orange-600">
+                      {restaurant.distance_km} km
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-gray-500">
+                    {restaurant.address || 'Address not available'}
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap items-center gap-2">
+                    <span className="rounded-lg bg-gray-100 px-3 py-1 text-xs text-gray-700">
+                      {restaurant.category || 'Restaurant'}
+                    </span>
+
+                    <span className="rounded-lg bg-green-50 px-3 py-1 text-xs text-green-700">
+                      OpenStreetMap
+                    </span>
+                  </div>
+
+                  <a
+                    href={`https://www.openstreetmap.org/${restaurant.osm_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-5 inline-block text-sm font-semibold text-orange-600 hover:text-orange-700"
+                  >
+                    View on OpenStreetMap →
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+
+        {/* Database Empty State */}
+        {!loading &&
+          !locationLoading &&
+          !nearbyMode &&
+          !error &&
+          restaurants.length === 0 && (
+            <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center sm:p-12">
+              <div className="mb-4 text-5xl">🍽️</div>
+
+              <h3 className="text-xl font-bold text-gray-800">
+                No restaurants found
+              </h3>
+
+              <p className="mt-2 text-gray-500">
+                Try changing your search or filters.
+              </p>
+            </div>
+          )}
+
+        {/* Database Restaurant Cards */}
+        {!loading &&
+          !locationLoading &&
+          !nearbyMode &&
+          !error &&
+          restaurants.length > 0 && (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-7 lg:grid-cols-3">
+              {restaurants.map((restaurant) => (
+                <div key={restaurant.id}>
+                  <RestaurantCard restaurant={restaurant} />
+                </div>
+              ))}
+            </div>
+          )}
+
+        {/* OSM Attribution */}
+        {nearbyMode && (
+          <p className="mt-8 text-center text-xs text-gray-500">
+            Map and restaurant data ©{' '}
+            <a
+              href="https://www.openstreetmap.org/copyright"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-orange-600"
+            >
+              OpenStreetMap contributors
+            </a>
+          </p>
         )}
       </main>
 

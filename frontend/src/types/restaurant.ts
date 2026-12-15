@@ -20,3 +20,15 @@ export interface MenuItem {
   is_available: boolean
   image_url: string | null
 }
+
+
+export interface DiscoveredRestaurant {
+  osm_id: string
+  name: string
+  address: string | null
+  latitude: number
+  longitude: number
+  category: string | null
+  distance_km: number
+  source: string
+}

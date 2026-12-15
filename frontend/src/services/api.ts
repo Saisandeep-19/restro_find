@@ -1,17 +1,28 @@
 
 import axios from 'axios'
-import type { Restaurant } from '../types/restaurant'
-import type { MenuItem } from '../types/restaurant'
+import type { Restaurant, MenuItem, DiscoveredRestaurant } from '../types/restaurant'
 
 const api = axios.create({
   baseURL: 'http://localhost:8000',
 })
 
-export const getRestaurants = async (params = {}) => {
+export interface RestaurantFilters {
+  search?: string
+  category?: string
+  min_rating?: string
+  location?: string
+  sort_by?: 'name' | 'rating'
+  sort_order?: 'asc' | 'desc'
+  limit?: number
+  offset?: number
+}
+
+export const getRestaurants = async (
+  params: RestaurantFilters = {}
+) => {
   const response = await api.get<Restaurant[]>('/restaurants/', {
     params,
   })
-
   return response.data
 }
 
@@ -22,6 +33,27 @@ export const getRestaurant = async (id: number) => {
 
 export const getRestaurantMenu = async (id: number) => {
   const response = await api.get<MenuItem[]>(`/restaurants/${id}/menu`)
+  return response.data
+}
+
+export const getDiscoveredRestaurants = async (
+  latitude: number,
+  longitude: number,
+  radiusKm: number = 10,
+  limit: number = 50
+) => {
+  const response = await api.get<DiscoveredRestaurant[]>(
+    '/restaurants/discover',
+    {
+      params: {
+        latitude,
+        longitude,
+        radius_km: radiusKm,
+        limit,
+      },
+    }
+  )
+
   return response.data
 }
 

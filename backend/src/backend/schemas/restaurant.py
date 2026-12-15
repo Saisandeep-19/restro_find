@@ -27,3 +27,18 @@ class MenuItemResponse(BaseModel):
     base_price: Decimal
     is_available: bool
     image_url: str | None = None
+    
+class NearbyRestaurantResponse(RestaurantSummary):
+    distance_km: float
+
+
+class DiscoveredRestaurantResponse(BaseModel):
+    osm_id: str
+    name: str
+    address: str | None = None
+    latitude: float
+    longitude: float
+    category: str | None = None
+    distance_km: float
+    source: str
+
