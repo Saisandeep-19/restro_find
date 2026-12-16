@@ -1,10 +1,20 @@
 
 import httpx
+import time
+from collections import OrderedDict
+from threading import Lock
 
 from backend.services.restaurant_service import calculate_distance
 
 
 OVERPASS_URL = "https://ovp.dresel.systems/api-as/interpreter"
+
+CACHE_TTL = 600
+MAX_CACHE_SIZE = 100
+
+restaurant_cache = OrderedDict()
+cache_lock = Lock()
+
 
 def get_osm_address(tags: dict) -> str | None:
     full_address = tags.get("addr:full")
@@ -31,12 +41,67 @@ def get_osm_address(tags: dict) -> str | None:
     return ", ".join(parts) if parts else None
 
 
+def get_cache_key(latitude, longitude, radius_km, limit):
+    return (
+        round(latitude, 5),
+        round(longitude, 5),
+        radius_km,
+        limit,
+    )
+
+
+def get_cached_restaurants(key):
+    with cache_lock:
+        cached = restaurant_cache.get(key)
+
+        if cached is None:
+            return None
+
+        expiry, restaurants = cached
+
+        if time.monotonic() > expiry:
+            restaurant_cache.pop(key, None)
+            return None
+
+        restaurant_cache.move_to_end(key)
+
+        return [item.copy() for item in restaurants]
+
+
+def save_restaurants_to_cache(key, restaurants):
+    with cache_lock:
+        restaurant_cache[key] = (
+            time.monotonic() + CACHE_TTL,
+            [item.copy() for item in restaurants],
+        )
+
+        restaurant_cache.move_to_end(key)
+
+        while len(restaurant_cache) > MAX_CACHE_SIZE:
+            restaurant_cache.popitem(last=False)
+
+
 def discover_nearby_restaurants(
-    latitude: float,
-    longitude: float,
-    radius_km: float = 10,
-    limit: int = 20,
+    latitude,
+    longitude,
+    radius_km=10,
+    limit=20,
 ):
+    cache_key = get_cache_key(
+        latitude,
+        longitude,
+        radius_km,
+        limit,
+    )
+
+    cached_restaurants = get_cached_restaurants(cache_key)
+
+    if cached_restaurants is not None:
+        print("OSM cache: using cached restaurant results")
+        return cached_restaurants
+
+    print("OSM cache: requesting fresh restaurant results")
+
     radius_m = int(radius_km * 1000)
 
     query = f"""
@@ -63,26 +128,33 @@ def discover_nearby_restaurants(
         data = response.json()
 
     except httpx.TimeoutException:
-        raise RuntimeError("Restaurant search took too long. Please try again.")
+        raise RuntimeError(
+            "Restaurant search took too long. Please try again."
+        )
 
     except httpx.HTTPStatusError as error:
         print("Overpass status:", error.response.status_code)
         print("Overpass response:", error.response.text[:1000])
 
         raise RuntimeError(
-            f"OpenStreetMap returned HTTP {error.response.status_code}. "
-            "Please try again later."
+            f"OpenStreetMap returned HTTP "
+            f"{error.response.status_code}. Please try again later."
         )
 
     except httpx.RequestError:
-        raise RuntimeError("Could not connect to the OpenStreetMap service.")
+        raise RuntimeError(
+            "Could not connect to the OpenStreetMap service."
+        )
 
     except ValueError:
-        raise RuntimeError("Received an invalid response from OpenStreetMap.")
+        raise RuntimeError(
+            "Received an invalid response from OpenStreetMap."
+        )
 
+    elements = data.get("elements", [])
     restaurants = []
 
-    for element in data.get("elements", []):
+    for element in elements:
         tags = element.get("tags", {})
         name = tags.get("name")
 
@@ -107,6 +179,9 @@ def discover_nearby_restaurants(
             lon,
         )
 
+        if distance > radius_km:
+            continue
+
         restaurants.append({
             "osm_id": f'{element["type"]}/{element["id"]}',
             "name": name,
@@ -120,4 +195,8 @@ def discover_nearby_restaurants(
 
     restaurants.sort(key=lambda item: item["distance_km"])
 
-    return restaurants[:limit]
+    restaurants = restaurants[:limit]
+
+    save_restaurants_to_cache(cache_key, restaurants)
+
+    return restaurants
