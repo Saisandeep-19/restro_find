@@ -86,4 +86,23 @@ export const getPriceComparison = async (
   return response.data
 }
 
+export interface AiChatResponse {
+  reply: string
+  restaurants: DiscoveredRestaurant[]
+}
+
+export const sendAiMessage = async (
+  message: string,
+  latitude?: number,
+  longitude?: number
+) => {
+  const response = await api.post<AiChatResponse>('/ai/chat', {
+    message,
+    latitude,
+    longitude,
+  })
+
+  return response.data
+}
+
 export default api

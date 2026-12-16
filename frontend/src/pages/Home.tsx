@@ -1,4 +1,4 @@
-
+import AIChat from '../components/AIChat'
 import { useCallback, useEffect, useState } from 'react'
 import SearchBar from '../components/SearchBar'
 import RestaurantCard from '../components/RestaurantCard'
@@ -198,6 +198,12 @@ function Home() {
         </div>
       </section>
 
+      {/* AI Food Assistant */}
+      <AIChat
+        location={currentLocation}
+        onUseLocation={handleUseMyLocation}
+      />
+      
       {/* Restaurant Section */}
       <main
         id="restaurants"
