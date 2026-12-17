@@ -19,6 +19,7 @@ from backend.services.osm_service import discover_nearby_restaurants
 from backend.services.database_comparison_service import get_platform_prices
 from backend.services.comparison_service import compare_prices
 from backend.services.offer_service import is_offer_valid
+from backend.services.swiggy_service import search_menu
 
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    address_id: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -71,8 +73,7 @@ MENU_TOOL = {
     "type": "function",
     "name": "search_menu_items",
     "description": (
-        "Search available menu items stored in the RestroFind database. "
-        "Use this when the user asks about a dish or wants to compare it."
+        "Search available menu items stored in the RestroFind database."
     ),
     "parameters": {
         "type": "object",
@@ -95,8 +96,8 @@ COMPARISON_TOOL = {
     "type": "function",
     "name": "compare_menu_prices",
     "description": (
-        "Compare final prices of a menu item across available ordering "
-        "platforms. Use only a menu_item_id returned by search_menu_items."
+        "Compare prices using the existing RestroFind database. "
+        "Use only a menu_item_id returned by search_menu_items."
     ),
     "parameters": {
         "type": "object",
@@ -113,6 +114,74 @@ COMPARISON_TOOL = {
         "required": ["menu_item_id"]
     }
 }
+
+
+SWIGGY_MENU_TOOL = {
+    "type": "function",
+    "name": "search_swiggy_menu",
+    "description": (
+        "MANDATORY for live food searches when a Swiggy delivery address "
+        "is selected. Search live Swiggy menu items by dish name. "
+        "Returns actual restaurant names, menu prices, ratings and distances "
+        "when available. Never invent results."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "query": {
+                "type": "string",
+                "description": "Dish or food name to search for."
+            },
+            "restaurant_id": {
+                "type": "string",
+                "description": "Optional Swiggy restaurant ID."
+            },
+            "offset": {
+                "type": "integer",
+                "description": "Pagination offset. Start with 0."
+            },
+            "veg_filter": {
+                "type": "integer",
+                "description": "1 for vegetarian, 0 for non-vegetarian. Omit for all."
+            }
+        },
+        "required": ["query"]
+    }
+}
+
+
+# --------------------------------------------------
+# SWIGGY RESULT EXTRACTION
+# --------------------------------------------------
+
+def extract_swiggy_items(result):
+    if isinstance(result, list):
+        return result
+
+    if not isinstance(result, dict):
+        return []
+
+    possible_keys = [
+        "items",
+        "menuItems",
+        "menu_items",
+        "results",
+        "data"
+    ]
+
+    for key in possible_keys:
+        value = result.get(key)
+
+        if isinstance(value, list):
+            return value
+
+        if isinstance(value, dict):
+            nested = extract_swiggy_items(value)
+
+            if nested:
+                return nested
+
+    return []
 
 
 # --------------------------------------------------
@@ -213,7 +282,7 @@ def compare_menu_prices(
 # FUNCTION EXECUTION
 # --------------------------------------------------
 
-def execute_function(
+async def execute_function(
     name: str,
     arguments: dict,
     request: ChatRequest,
@@ -261,6 +330,30 @@ def execute_function(
             arguments.get("coupon_code")
         )
 
+    if name == "search_swiggy_menu":
+
+        if not request.address_id:
+            return {"error": "No Swiggy address selected."}
+
+        query = arguments.get("query", "").strip()
+
+        if not query:
+            return {"error": "A food item name is required."}
+
+        logger.info("Searching live Swiggy menu: %s", query)
+
+        result = await search_menu(
+            query=query,
+            address_id=request.address_id,
+            restaurant_id=arguments.get("restaurant_id"),
+            offset=arguments.get("offset", 0),
+            veg_filter=arguments.get("veg_filter")
+        )
+
+        logger.info("Swiggy menu search completed.")
+
+        return result
+
     return {"error": "Unknown function."}
 
 
@@ -269,7 +362,7 @@ def execute_function(
 # --------------------------------------------------
 
 @router.post("/chat", response_model=ChatResponse)
-def chat(
+async def chat(
     request: ChatRequest,
     db: Session = Depends(get_db)
 ):
@@ -280,29 +373,61 @@ def chat(
             detail="Both latitude and longitude are required."
         )
 
+    address_id = (
+        request.address_id.strip()
+        if request.address_id
+        else None
+    )
+
     tools = [MENU_TOOL, COMPARISON_TOOL]
 
     if request.latitude is not None:
         tools.append(RESTAURANT_TOOL)
 
+    if address_id:
+        tools.append(SWIGGY_MENU_TOOL)
+
+    logger.info("Swiggy address selected: %s", bool(address_id))
+    logger.info(
+        "Swiggy tool registered: %s",
+        any(tool["name"] == "search_swiggy_menu" for tool in tools)
+    )
+
+    if address_id:
+        address_context = (
+            "A Swiggy delivery address IS ALREADY SELECTED. "
+            "You MUST call search_swiggy_menu for food and dish searches. "
+            "Never ask the user to select an address."
+        )
+    else:
+        address_context = (
+            "No Swiggy delivery address is selected. "
+            "Ask the user to select a saved address before live Swiggy searches."
+        )
+
     prompt = f"""
     You are RestroFind's AI food assistant.
 
-    Rules:
+    DELIVERY ADDRESS STATUS:
+    {address_context}
+
+    IMPORTANT TOOL INSTRUCTIONS:
+    - If a Swiggy address is selected and the user asks about food,
+      dishes, prices or restaurants serving a dish, CALL search_swiggy_menu.
+    - Do not answer a live food search without first calling the tool.
+    - Do not use the old database menu as a substitute for live Swiggy data.
+    - Use only the actual results returned by Swiggy.
+
+    GENERAL RULES:
     - Give short, direct answers in simple English.
-    - Keep responses within 2-3 sentences when possible.
     - Never invent restaurant names, menus, prices or offers.
-    - Use menu search for food item requests.
-    - Use price comparison only with a menu item ID returned by menu search.
-    - If a user asks to compare a dish, search for it first.
-    - If multiple matching menu items are found, ask the user which one
-      they mean instead of choosing an arbitrary item.
-    - Use nearby restaurant search for GPS-based discovery.
-    - Ask the user to enable location if GPS is unavailable.
-    - OpenStreetMap restaurants do not have verified menu prices.
-    - Never compare prices for restaurants or menu items absent from
-      the database.
-    - If no database results exist, clearly explain that.
+    - Show restaurant names, menu prices, ratings and distances when available.
+    - Identify the cheapest matching dish using its listed menu price.
+    - Different dish variants and portions may have different prices.
+    - Clearly distinguish menu prices from final checkout prices.
+    - Never invent missing ratings, distances or prices.
+    - Do not compare old database prices with live Swiggy prices.
+    - Use OpenStreetMap only for nearby restaurant discovery.
     - Never claim an order has been placed.
 
     User message: {request.message}
@@ -314,21 +439,25 @@ def chat(
 
     try:
 
-        # First Gemini interaction
         interaction = client.interactions.create(
             model=settings.GEMINI_MODEL,
             input=prompt,
             tools=tools
         )
 
-        # Allow multiple rounds of function calling
-        for _ in range(5):
+        for round_number in range(5):
 
             function_calls = [
                 step
                 for step in (interaction.steps or [])
                 if step.type == "function_call"
             ]
+
+            logger.info(
+                "Gemini function calls in round %s: %s",
+                round_number + 1,
+                len(function_calls)
+            )
 
             if not function_calls:
                 break
@@ -339,23 +468,20 @@ def chat(
 
                 arguments = dict(step.arguments or {})
 
-                result = execute_function(
+                logger.info("Gemini requested: %s", step.name)
+
+                result = await execute_function(
                     name=step.name,
                     arguments=arguments,
                     request=request,
                     db=db
                 )
 
-                # Wrap list results in dictionaries.
-                # The Interactions API expects an object result.
-
                 if step.name == "search_nearby_restaurants":
 
                     if isinstance(result, list):
                         found_restaurants.extend(result)
-                        result_payload = {
-                            "restaurants": result
-                        }
+                        result_payload = {"restaurants": result}
                     else:
                         result_payload = result
 
@@ -363,35 +489,41 @@ def chat(
 
                     if isinstance(result, list):
                         found_menu_items.extend(result)
-                        result_payload = {
-                            "menu_items": result
-                        }
+                        result_payload = {"menu_items": result}
                     else:
                         result_payload = result
+
+                elif step.name == "search_swiggy_menu":
+
+                    swiggy_items = extract_swiggy_items(result)
+
+                    found_menu_items.extend(swiggy_items)
+
+                    logger.info(
+                        "Swiggy menu items extracted: %s",
+                        len(swiggy_items)
+                    )
+
+                    result_payload = result
 
                 elif step.name == "compare_menu_prices":
 
                     if isinstance(result, list):
                         found_comparisons.extend(result)
-                        result_payload = {
-                            "comparisons": result
-                        }
+                        result_payload = {"comparisons": result}
 
                     elif isinstance(result, dict):
+
                         if isinstance(result.get("results"), list):
                             found_comparisons.extend(result["results"])
 
                         result_payload = result
 
                     else:
-                        result_payload = {
-                            "result": result
-                        }
+                        result_payload = {"result": result}
 
                 else:
-                    result_payload = {
-                        "result": result
-                    }
+                    result_payload = {"result": result}
 
                 function_results.append(
                     {
@@ -402,7 +534,6 @@ def chat(
                     }
                 )
 
-            # Send function results back to Gemini
             interaction = client.interactions.create(
                 model=settings.GEMINI_MODEL,
                 previous_interaction_id=interaction.id,

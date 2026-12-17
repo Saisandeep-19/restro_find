@@ -340,6 +340,7 @@ def get_access_token():
 
 # ---------------- SWIGGY MCP CONNECTION ----------------
 
+
 async def connect_swiggy(access_token, latitude, longitude, query):
 
     headers = {
@@ -362,43 +363,130 @@ async def connect_swiggy(access_token, latitude, longitude, query):
 
             print("Connection successful!")
 
-            print("\nSearching Swiggy restaurants...")
-            print("=" * 45)
+            # Get saved Swiggy delivery addresses
+            print("\nFetching saved Swiggy addresses...")
 
-            result = await session.call_tool(
-                "search_restaurants",
+            address_result = await session.call_tool(
+                "get_addresses",
                 arguments={
-                    "query": query,
                     "latitude": latitude,
                     "longitude": longitude
                 }
             )
 
+            if address_result.isError:
+                print("Address lookup failed:")
+                for item in address_result.content:
+                    if hasattr(item, "text"):
+                        print(item.text)
+                return
+
+            data = address_result.structuredContent
+
+            if not data:
+                print("No structured address data returned.")
+                return
+
+            if "data" in data:
+                data = data["data"]
+
+            addresses = data.get("addresses", [])
+
+            if not addresses:
+                print("\nNo saved Swiggy addresses found.")
+                print(json.dumps(data, indent=2, ensure_ascii=False))
+                return
+
+            print("\nYOUR SAVED ADDRESSES")
+            print("=" * 40)
+
+            for i, address in enumerate(addresses):
+                print(
+                    f"\n{i + 1}. "
+                    f"{address.get('addressTag', 'Saved address')}"
+                )
+                print(
+                    f"   Category: "
+                    f"{address.get('addressCategory', 'N/A')}"
+                )
+                print(
+                    f"   Address: "
+                    f"{address.get('addressLine', 'N/A')}"
+                )
+
+            choice = int(input("\nSelect your delivery address number: "))
+
+            if choice < 1 or choice > len(addresses):
+                print("Invalid address selection.")
+                return
+
+            address_id = addresses[choice - 1]["id"]
+
+            print("\nSearching Swiggy menu...")
+            print("=" * 40)
+
+            result = await session.call_tool(
+                "search_menu",
+                arguments={
+                    "query": query,
+                    "addressId": address_id
+                }
+            )
+
             if result.isError:
-
-                print("\nSwiggy returned an error:")
-
+                print("\nMenu search failed:")
                 for item in result.content:
                     if hasattr(item, "text"):
                         print(item.text)
-
                 return
 
-            if getattr(result, "structuredContent", None):
-
+            if result.structuredContent:
                 print(json.dumps(
                     result.structuredContent,
                     indent=2,
                     ensure_ascii=False
                 ))
-
             else:
-
                 for item in result.content:
                     if hasattr(item, "text"):
                         print(item.text)
 
-            print("\nRestaurant search completed.")
+            print("\nMenu search completed.")
+            
+            restaurant_id = input(
+                "\nEnter a restaurant ID to inspect its dish details: "
+            ).strip()
+
+            print("\nFetching restaurant-specific dish details...")
+
+            detail_result = await session.call_tool(
+                "search_menu",
+                arguments={
+                    "query": query,
+                    "addressId": address_id,
+                    "restaurantIdOfAddedItem": restaurant_id
+                }
+            )
+
+            if detail_result.isError:
+                print("Detail search failed:")
+                for item in detail_result.content:
+                    if hasattr(item, "text"):
+                        print(item.text)
+                return
+
+            if detail_result.structuredContent:
+                print(json.dumps(
+                    detail_result.structuredContent,
+                    indent=2,
+                    ensure_ascii=False
+                ))
+            else:
+                for item in detail_result.content:
+                    if hasattr(item, "text"):
+                        print(item.text)
+
+
 
 
 # ---------------- MAIN ----------------
