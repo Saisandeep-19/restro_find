@@ -1,6 +1,10 @@
 
 import axios from 'axios'
-import type { Restaurant, MenuItem, DiscoveredRestaurant } from '../types/restaurant'
+import type {
+  Restaurant,
+  MenuItem,
+  DiscoveredRestaurant,
+} from '../types/restaurant'
 
 const api = axios.create({
   baseURL: 'http://localhost:8000',
@@ -23,6 +27,7 @@ export const getRestaurants = async (
   const response = await api.get<Restaurant[]>('/restaurants/', {
     params,
   })
+
   return response.data
 }
 
@@ -130,123 +135,16 @@ export const sendAiMessage = async (
   message: string,
   latitude?: number,
   longitude?: number,
-  addressId?: string,
   history: AiChatMessage[] = []
 ) => {
   const response = await api.post<AiChatResponse>('/ai/chat', {
     message,
     latitude,
     longitude,
-    address_id: addressId,
     history,
   })
 
   return response.data
 }
 
-export interface SwiggyAddress {
-  address_id: string
-  name: string
-  address: string
-  category: string
-}
-
-type UnknownRecord = Record<string, unknown>
-
-const isRecord = (value: unknown): value is UnknownRecord =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const getFirstValue = (
-  record: UnknownRecord,
-  keys: string[]
-): unknown => {
-  for (const key of keys) {
-    if (record[key] !== undefined && record[key] !== null) {
-      return record[key]
-    }
-  }
-
-  return undefined
-}
-
-const toText = (value: unknown): string =>
-  typeof value === 'string' || typeof value === 'number'
-    ? String(value)
-    : ''
-
-export const getSwiggyAddresses = async (
-  latitude: number,
-  longitude: number
-): Promise<SwiggyAddress[]> => {
-  const response = await api.get<{ addresses?: unknown }>(
-    '/swiggy/addresses',
-    {
-      params: { latitude, longitude },
-    }
-  )
-
-  const addresses = Array.isArray(response.data.addresses)
-    ? response.data.addresses
-    : []
-
-  return addresses.reduce<SwiggyAddress[]>((result, value) => {
-    if (!isRecord(value)) {
-      return result
-    }
-
-    const addressObject = isRecord(value.address)
-      ? value.address
-      : {}
-
-    const id =
-      getFirstValue(value, [
-        'addressId',
-        'address_id',
-        'addressID',
-        'deliveryAddressId',
-        'id',
-      ]) ??
-      getFirstValue(addressObject, ['addressId', 'id'])
-
-    const name =
-      getFirstValue(value, [
-        'name',
-        'title',
-        'label',
-        'addressName',
-      ]) ?? 'Saved address'
-
-    const addressText =
-      typeof value.address === 'string'
-        ? value.address
-        : getFirstValue(value, [
-            'formattedAddress',
-            'formatted_address',
-            'completeAddress',
-            'addressLine',
-          ]) ??
-          getFirstValue(addressObject, [
-            'formattedAddress',
-            'addressLine',
-          ]) ??
-          ''
-
-    const addressId = toText(id).trim()
-
-    if (!addressId) {
-      return result
-    }
-
-    result.push({
-      address_id: addressId,
-      name: toText(name),
-      address: toText(addressText),
-      category: toText(value.category),
-    })
-
-    return result
-  }, [])
-}
-
 export default api
-  

@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 
 import {
@@ -5,9 +6,7 @@ import {
   type AiMenuItem,
   type AiChatMessage,
   type AiRestaurant,
-  type SwiggyAddress,
 } from '../services/api'
-
 
 interface Message {
   role: 'user' | 'assistant'
@@ -20,25 +19,10 @@ interface AIChatProps {
     longitude: number
   } | null
 
-  addresses: SwiggyAddress[]
-  addressId: string
-  onAddressChange: (id: string) => void
-
-  addressLoading: boolean
-  addressError: string
-
   onUseLocation: () => void
 }
 
-function AIChat({
-  location,
-  addresses,
-  addressId,
-  onAddressChange,
-  addressLoading,
-  addressError,
-  onUseLocation,
-}: AIChatProps) {
+function AIChat({ location, onUseLocation }: AIChatProps) {
   const [message, setMessage] = useState('')
 
   const [messages, setMessages] = useState<Message[]>([
@@ -54,8 +38,7 @@ function AIChat({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // SEND MESSAGE
-    const handleSend = async (e: React.FormEvent) => {
+  const handleSend = async (e: React.FormEvent) => {
     e.preventDefault()
 
     const userMessage = message.trim()
@@ -79,7 +62,6 @@ function AIChat({
         userMessage,
         location?.latitude,
         location?.longitude,
-        addressId || undefined,
         history
       )
 
@@ -91,10 +73,10 @@ function AIChat({
         },
       ])
 
-  const userHistoryMessage: AiChatMessage = {
-  role: 'user',
-  content: userMessage,
-}
+      const userHistoryMessage: AiChatMessage = {
+        role: 'user',
+        content: userMessage,
+      }
 
       const assistantHistoryMessage: AiChatMessage = {
         role: 'assistant',
@@ -108,7 +90,6 @@ function AIChat({
       ].slice(-12)
 
       setHistory(updatedHistory)
-
       setResults(response.restaurants || [])
       setMenuItems(response.menu_items || [])
     } catch (err) {
@@ -122,7 +103,6 @@ function AIChat({
     }
   }
 
-  // NEW CHAT
   const handleNewChat = () => {
     setMessages([
       {
@@ -224,81 +204,28 @@ function AIChat({
           )}
         </div>
 
-      {/* LOCATION STATUS */}
-      <div className="border-t border-gray-100 bg-amber-50 px-5 py-3">
-        {location ? (
-          <p className="text-sm font-medium text-green-700">
-            ✓ Current GPS location detected
-          </p>
-        ) : (
-          <>
-            <p className="mb-2 text-sm text-gray-700">
-              Enable location to discover nearby restaurants.
+        {/* LOCATION STATUS */}
+        <div className="border-t border-gray-100 bg-amber-50 px-5 py-3">
+          {location ? (
+            <p className="text-sm font-medium text-green-700">
+              ✓ Current GPS location detected
             </p>
-
-            <button
-              type="button"
-              onClick={onUseLocation}
-              className="text-sm font-semibold text-orange-700 hover:text-orange-800"
-            >
-              📍 Detect My Location
-            </button>
-          </>
-        )}
-      </div>
-
-      {/* SWIGGY ADDRESS SELECTOR */}
-      <div className="border-t border-gray-100 bg-amber-50 px-5 py-4">
-        <label className="mb-2 block text-sm font-semibold text-gray-800">
-          Swiggy Delivery Address
-        </label>
-
-        {addressLoading ? (
-          <p className="text-sm text-gray-600">
-            Loading your saved Swiggy addresses...
-          </p>
-        ) : addresses.length > 0 ? (
-          <>
-            <select
-              value={addressId}
-              onChange={(e) => onAddressChange(e.target.value)}
-              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
-            >
-              <option value="">Select a delivery address</option>
-
-              {addresses.map((address) => (
-                <option
-                  key={address.address_id}
-                  value={address.address_id}
-                >
-                  {address.name} — {address.address || address.category}
-                </option>
-              ))}
-            </select>
-
-            {addressId && (
-              <p className="mt-2 text-xs font-medium text-green-700">
-                ✓ Swiggy address selected
+          ) : (
+            <>
+              <p className="mb-2 text-sm text-gray-700">
+                Enable location to discover nearby restaurants.
               </p>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="text-sm text-gray-600">
-              {addressError ||
-                'Detect your current location to load your saved Swiggy addresses.'}
-            </p>
 
-            <button
-              type="button"
-              onClick={onUseLocation}
-              className="mt-2 text-sm font-semibold text-orange-700 hover:text-orange-800"
-            >
-              Load Saved Addresses
-            </button>
-          </>
-        )}
-      </div>
+              <button
+                type="button"
+                onClick={onUseLocation}
+                className="text-sm font-semibold text-orange-700 hover:text-orange-800"
+              >
+                📍 Detect My Location
+              </button>
+            </>
+          )}
+        </div>
 
         {/* MESSAGE INPUT */}
         <form
@@ -324,12 +251,12 @@ function AIChat({
         </form>
       </div>
 
-      {/* SWIGGY DISH COMPARISON */}
+      {/* DISH RESULTS */}
       {menuItems.length > 0 && (
         <div className="mt-8">
           <div className="mb-4">
             <h3 className="text-xl font-bold text-gray-900">
-              Swiggy Dish Comparison
+              Dish Comparison
             </h3>
 
             <p className="mt-1 text-sm text-gray-500">
@@ -343,7 +270,6 @@ function AIChat({
                 key={`${item.restaurant_id}-${item.menu_item_id}-${index}`}
                 className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
               >
-                {/* NAME AND BADGE */}
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h4 className="font-bold text-gray-900">
@@ -362,12 +288,10 @@ function AIChat({
                   )}
                 </div>
 
-                {/* PRICE */}
                 <p className="mt-4 text-2xl font-bold text-orange-600">
                   ₹{item.price.toFixed(0)}
                 </p>
 
-                {/* DETAILS */}
                 <div className="mt-3 space-y-2 text-sm text-gray-600">
                   <p>
                     Rating:{' '}
@@ -393,12 +317,13 @@ function AIChat({
                   {item.is_veg !== null && (
                     <p>
                       Food type:{' '}
-                      {item.is_veg ? 'Vegetarian' : 'Non-vegetarian'}
+                      {item.is_veg
+                        ? 'Vegetarian'
+                        : 'Non-vegetarian'}
                     </p>
                   )}
                 </div>
 
-                {/* RANKING */}
                 <div className="mt-4 border-t border-gray-100 pt-3">
                   <div className="flex items-center justify-between text-xs text-gray-500">
                     <span>Value score</span>
@@ -440,7 +365,9 @@ function AIChat({
                 className="rounded-xl border border-gray-200 bg-white p-4"
               >
                 <h4 className="font-bold text-gray-900">
-                  {restaurant.restaurant_name || restaurant.name || 'Restaurant'}
+                  {restaurant.restaurant_name ||
+                    restaurant.name ||
+                    'Restaurant'}
                 </h4>
 
                 {restaurant.restaurant_rating != null && (

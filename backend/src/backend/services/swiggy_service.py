@@ -363,8 +363,20 @@ async def get_saved_addresses(latitude, longitude):
             "longitude": longitude
         }
     )
+    addresses = result.get("addresses", [])
 
-    return result.get("addresses", [])
+    if addresses:
+        print("SWIGGY ADDRESS FIELD NAMES:")
+        print(list(addresses[0].keys()))
+
+        print("SWIGGY ADDRESS COORDINATE FIELDS:")
+        print({
+            key: value
+            for key, value in addresses[0].items()
+            if "lat" in key.lower() or "lon" in key.lower()
+        })
+
+    return addresses
 
 
 async def search_menu(
