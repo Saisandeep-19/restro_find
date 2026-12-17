@@ -1,5 +1,7 @@
 
 import logging
+import re
+from difflib import SequenceMatcher
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -31,11 +33,22 @@ client = genai.Client(
 )
 
 
+# --------------------------------------------------
+# REQUEST AND RESPONSE MODELS
+# --------------------------------------------------
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+
     address_id: str | None = None
+
+    history: list[dict] = Field(
+        default_factory=list,
+        max_length=12
+    )
 
 
 class ChatResponse(BaseModel):
@@ -84,7 +97,7 @@ MENU_TOOL = {
             },
             "restaurant_name": {
                 "type": "string",
-                "description": "Optional restaurant name to narrow the search."
+                "description": "Optional restaurant name."
             }
         },
         "required": ["search_term"]
@@ -103,12 +116,10 @@ COMPARISON_TOOL = {
         "type": "object",
         "properties": {
             "menu_item_id": {
-                "type": "integer",
-                "description": "Database ID returned by menu search."
+                "type": "integer"
             },
             "coupon_code": {
-                "type": "string",
-                "description": "Optional coupon code entered by the user."
+                "type": "string"
             }
         },
         "required": ["menu_item_id"]
@@ -120,10 +131,11 @@ SWIGGY_MENU_TOOL = {
     "type": "function",
     "name": "search_swiggy_menu",
     "description": (
-        "MANDATORY for live food searches when a Swiggy delivery address "
-        "is selected. Search live Swiggy menu items by dish name. "
-        "Returns actual restaurant names, menu prices, ratings and distances "
-        "when available. Never invent results."
+        "Search live Swiggy menu items by dish name. "
+        "Use this for live food searches when a Swiggy address "
+        "has been selected. Returns actual menu items, prices, "
+        "restaurant names, ratings and distances when available. "
+        "Never invent results."
     ),
     "parameters": {
         "type": "object",
@@ -142,7 +154,7 @@ SWIGGY_MENU_TOOL = {
             },
             "veg_filter": {
                 "type": "integer",
-                "description": "1 for vegetarian, 0 for non-vegetarian. Omit for all."
+                "description": "1 for vegetarian, 0 for non-vegetarian."
             }
         },
         "required": ["query"]
@@ -185,6 +197,247 @@ def extract_swiggy_items(result):
 
 
 # --------------------------------------------------
+# SWIGGY ITEM NORMALIZATION
+# --------------------------------------------------
+
+def get_value(item, *keys, default=None):
+    if not isinstance(item, dict):
+        return default
+
+    for key in keys:
+        value = item.get(key)
+
+        if value is not None:
+            return value
+
+    return default
+
+
+def normalize_swiggy_item(item):
+    if not isinstance(item, dict):
+        return None
+
+    restaurant = item.get("restaurant") or {}
+
+    name = get_value(
+        item,
+        "name",
+        "itemName",
+        "item_name",
+        "menuItemName",
+        "menu_item_name",
+        "dishName",
+        default=""
+    )
+
+    restaurant_name = get_value(
+        item,
+        "restaurantName",
+        "restaurant_name",
+        default=get_value(restaurant, "name", default="")
+    )
+
+    price = get_value(
+        item,
+        "price",
+        "finalPrice",
+        "final_price",
+        "displayPrice",
+        "display_price"
+    )
+
+    rating = get_value(
+        item,
+        "restaurantRating",
+        "restaurant_rating",
+        "avgRating",
+        "avg_rating",
+        default=get_value(restaurant, "avgRating")
+    )
+
+    distance = get_value(
+        item,
+        "distanceKm",
+        "distance_km",
+        "distance"
+    )
+
+    if not name or price is None:
+        return None
+
+    try:
+        price = float(price)
+    except (ValueError, TypeError):
+        return None
+
+    try:
+        rating = float(rating) if rating is not None else None
+    except (ValueError, TypeError):
+        rating = None
+
+    try:
+        distance = float(distance) if distance is not None else None
+    except (ValueError, TypeError):
+        distance = None
+
+    return {
+        "item_name": str(name),
+        "price": price,
+        "restaurant_name": str(
+            restaurant_name or "Unknown restaurant"
+        ),
+        "restaurant_id": get_value(
+            item,
+            "restaurantId",
+            "restaurant_id",
+            default=get_value(restaurant, "id")
+        ),
+        "menu_item_id": get_value(
+            item,
+            "id",
+            "menuItemId",
+            "menu_item_id"
+        ),
+        "restaurant_rating": rating,
+        "distance_km": distance,
+        "is_veg": get_value(item, "isVeg", "is_veg"),
+        "availability": get_value(
+            item,
+            "availabilityStatus",
+            "availability_status"
+        ),
+        "match_type": "similar",
+        "match_score": 0,
+        "value_score": 0,
+        "recommendation_rank": 0,
+        "is_cheapest": False
+    }
+
+
+# --------------------------------------------------
+# DISH MATCHING
+# --------------------------------------------------
+
+def normalize_dish_name(name):
+    name = str(name).lower()
+    name = re.sub(r"[^a-z0-9\s]", " ", name)
+
+    ignored = {
+        "the",
+        "with",
+        "and",
+        "special",
+        "best",
+        "combo",
+        "offer"
+    }
+
+    words = [
+        word for word in name.split()
+        if word not in ignored
+    ]
+
+    return " ".join(words)
+
+
+def match_dish(query, item_name):
+    query = normalize_dish_name(query)
+    item_name = normalize_dish_name(item_name)
+
+    if not query or not item_name:
+        return 0
+
+    if query == item_name:
+        return 1.0
+
+    similarity = SequenceMatcher(
+        None,
+        query,
+        item_name
+    ).ratio()
+
+    query_words = set(query.split())
+    item_words = set(item_name.split())
+
+    overlap = len(query_words & item_words) / max(
+        len(query_words),
+        1
+    )
+
+    return max(similarity, overlap * 0.9)
+
+
+# --------------------------------------------------
+# BEST VALUE RANKING
+# --------------------------------------------------
+
+def rank_swiggy_items(items, query):
+    ranked = []
+
+    for item in items:
+        score = match_dish(
+            query,
+            item["item_name"]
+        )
+
+        item["match_score"] = round(score, 2)
+
+        if score >= 0.65:
+            item["match_type"] = (
+                "exact" if score >= 0.95 else "similar"
+            )
+
+            ranked.append(item)
+
+    if not ranked:
+        return []
+
+    prices = [item["price"] for item in ranked]
+
+    min_price = min(prices)
+    max_price = max(prices)
+
+    for item in ranked:
+        price = item["price"]
+        rating = item["restaurant_rating"]
+        distance = item["distance_km"]
+
+        price_score = (
+            1 if max_price == min_price
+            else (max_price - price) / (max_price - min_price)
+        )
+
+        rating_score = (
+            rating / 5 if rating is not None else 0
+        )
+
+        distance_score = (
+            1 / (1 + distance)
+            if distance is not None else 0
+        )
+
+        item["value_score"] = round(
+            price_score * 0.50
+            + rating_score * 0.35
+            + distance_score * 0.15,
+            3
+        )
+
+    ranked.sort(
+        key=lambda item: (
+            -item["value_score"],
+            item["price"]
+        )
+    )
+
+    for index, item in enumerate(ranked):
+        item["recommendation_rank"] = index + 1
+        item["is_cheapest"] = item["price"] == min_price
+
+    return ranked
+
+
+# --------------------------------------------------
 # DATABASE MENU SEARCH
 # --------------------------------------------------
 
@@ -215,7 +468,9 @@ def search_menu_items(
 
     if restaurant_name:
         stmt = stmt.where(
-            Restaurant.name.ilike(f"%{restaurant_name.strip()}%")
+            Restaurant.name.ilike(
+                f"%{restaurant_name.strip()}%"
+            )
         )
 
     rows = db.execute(stmt).all()
@@ -366,7 +621,6 @@ async def chat(
     request: ChatRequest,
     db: Session = Depends(get_db)
 ):
-
     if (request.latitude is None) != (request.longitude is None):
         raise HTTPException(
             status_code=400,
@@ -388,58 +642,73 @@ async def chat(
         tools.append(SWIGGY_MENU_TOOL)
 
     logger.info("Swiggy address selected: %s", bool(address_id))
-    logger.info(
-        "Swiggy tool registered: %s",
-        any(tool["name"] == "search_swiggy_menu" for tool in tools)
-    )
+    logger.info("Swiggy tool registered: %s", bool(address_id))
 
     if address_id:
         address_context = (
             "A Swiggy delivery address IS ALREADY SELECTED. "
-            "You MUST call search_swiggy_menu for food and dish searches. "
+            "You MUST use search_swiggy_menu for live food searches. "
             "Never ask the user to select an address."
         )
     else:
         address_context = (
             "No Swiggy delivery address is selected. "
-            "Ask the user to select a saved address before live Swiggy searches."
+            "Ask the user to select a saved address before "
+            "performing live Swiggy searches."
         )
 
+    history_context = "\n".join(
+        f"{item['role']}: {str(item['text'])[:1000]}"
+        for item in request.history[-12:]
+        if item.get("role") in {"user", "assistant"}
+        and isinstance(item.get("text"), str)
+    )
+
     prompt = f"""
-    You are RestroFind's AI food assistant.
+You are RestroFind's AI food assistant.
 
-    DELIVERY ADDRESS STATUS:
-    {address_context}
+DELIVERY ADDRESS STATUS:
+{address_context}
 
-    IMPORTANT TOOL INSTRUCTIONS:
-    - If a Swiggy address is selected and the user asks about food,
-      dishes, prices or restaurants serving a dish, CALL search_swiggy_menu.
-    - Do not answer a live food search without first calling the tool.
-    - Do not use the old database menu as a substitute for live Swiggy data.
-    - Use only the actual results returned by Swiggy.
+CONVERSATION HISTORY:
+{history_context}
 
-    GENERAL RULES:
-    - Give short, direct answers in simple English.
-    - Never invent restaurant names, menus, prices or offers.
-    - Show restaurant names, menu prices, ratings and distances when available.
-    - Identify the cheapest matching dish using its listed menu price.
-    - Different dish variants and portions may have different prices.
-    - Clearly distinguish menu prices from final checkout prices.
-    - Never invent missing ratings, distances or prices.
-    - Do not compare old database prices with live Swiggy prices.
-    - Use OpenStreetMap only for nearby restaurant discovery.
-    - Never claim an order has been placed.
+CURRENT USER MESSAGE:
+{request.message}
 
-    User message: {request.message}
-    """
+IMPORTANT TOOL INSTRUCTIONS:
+
+- If a Swiggy address is selected and the user asks about food,
+  dishes, prices or restaurants serving a dish, CALL search_swiggy_menu.
+- Never answer a live food search without first calling the tool.
+- Do not use the old database menu as a substitute for live Swiggy data.
+- Use only actual results returned by Swiggy.
+- For follow-up questions, use the conversation history.
+
+GENERAL RULES:
+
+- Give short, direct answers in simple English.
+- Never invent restaurant names, dishes, prices, ratings or offers.
+- Clearly distinguish exact dish matches from similar variants.
+- Explain when a result is a similar dish rather than an exact match.
+- Identify the cheapest matching dish.
+- Use value_score to explain best-value recommendations.
+- Consider price, rating and distance.
+- Show restaurant name, menu price, rating and distance when available.
+- Never invent missing information.
+- Menu prices are not final checkout prices.
+- Do not compare old database prices with live Swiggy prices.
+- Use OpenStreetMap only for nearby restaurant discovery.
+- Never claim that an order has been placed.
+"""
 
     found_restaurants = []
     found_menu_items = []
     found_comparisons = []
 
     try:
-
-        interaction = client.interactions.create(
+        interaction = await __import__("asyncio").to_thread(
+            client.interactions.create,
             model=settings.GEMINI_MODEL,
             input=prompt,
             tools=tools
@@ -488,23 +757,45 @@ async def chat(
                 elif step.name == "search_menu_items":
 
                     if isinstance(result, list):
-                        found_menu_items.extend(result)
                         result_payload = {"menu_items": result}
                     else:
                         result_payload = result
 
                 elif step.name == "search_swiggy_menu":
 
-                    swiggy_items = extract_swiggy_items(result)
+                    raw_items = extract_swiggy_items(result)
 
-                    found_menu_items.extend(swiggy_items)
+                    normalized_items = []
+
+                    for raw_item in raw_items:
+                        item = normalize_swiggy_item(raw_item)
+
+                        if item:
+                            normalized_items.append(item)
+
+                    ranked_items = rank_swiggy_items(
+                        normalized_items,
+                        arguments.get("query", "")
+                    )
+
+                    found_menu_items.extend(ranked_items)
+
+                    result_payload = {
+                        "menu_items": ranked_items,
+                        "total_results": len(ranked_items),
+                        "cheapest_price": min(
+                            (
+                                item["price"]
+                                for item in ranked_items
+                            ),
+                            default=None
+                        )
+                    }
 
                     logger.info(
                         "Swiggy menu items extracted: %s",
-                        len(swiggy_items)
+                        len(ranked_items)
                     )
-
-                    result_payload = result
 
                 elif step.name == "compare_menu_prices":
 
@@ -515,7 +806,9 @@ async def chat(
                     elif isinstance(result, dict):
 
                         if isinstance(result.get("results"), list):
-                            found_comparisons.extend(result["results"])
+                            found_comparisons.extend(
+                                result["results"]
+                            )
 
                         result_payload = result
 
@@ -534,7 +827,8 @@ async def chat(
                     }
                 )
 
-            interaction = client.interactions.create(
+            interaction = await __import__("asyncio").to_thread(
+                client.interactions.create,
                 model=settings.GEMINI_MODEL,
                 previous_interaction_id=interaction.id,
                 tools=tools,

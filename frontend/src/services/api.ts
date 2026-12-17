@@ -86,20 +86,48 @@ export const getPriceComparison = async (
   return response.data
 }
 
+export interface AiMenuItem {
+  item_name: string
+  price: number
+  restaurant_name: string
+  restaurant_id: string | number | null
+  menu_item_id: string | number | null
+  restaurant_rating: number | null
+  distance_km: number | null
+  is_veg: boolean | null
+  availability: string | null
+  match_type: 'exact' | 'similar'
+  match_score: number
+  value_score: number
+  recommendation_rank: number
+  is_cheapest: boolean
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 export interface AiChatResponse {
   reply: string
   restaurants: DiscoveredRestaurant[]
+  menu_items: AiMenuItem[]
+  comparisons: ComparisonResult[]
 }
 
 export const sendAiMessage = async (
   message: string,
   latitude?: number,
-  longitude?: number
+  longitude?: number,
+  addressId?: string,
+  history: AiChatMessage[] = []
 ) => {
   const response = await api.post<AiChatResponse>('/ai/chat', {
     message,
     latitude,
     longitude,
+    address_id: addressId,
+    history,
   })
 
   return response.data
