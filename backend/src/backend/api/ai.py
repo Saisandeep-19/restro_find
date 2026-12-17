@@ -658,10 +658,10 @@ async def chat(
         )
 
     history_context = "\n".join(
-        f"{item['role']}: {str(item['text'])[:1000]}"
+        f"{item['role']}: {str(item.get('content', item.get('text', '')))[:1000]}"
         for item in request.history[-12:]
         if item.get("role") in {"user", "assistant"}
-        and isinstance(item.get("text"), str)
+        and isinstance(item.get("content", item.get("text")), str)
     )
 
     prompt = f"""
@@ -780,7 +780,43 @@ GENERAL RULES:
 
                     found_menu_items.extend(ranked_items)
 
+                    # Build a separate restaurant list from actual Swiggy results.
+                    existing_restaurant_keys = {
+                        (
+                            f"id:{item.get('restaurant_id')}"
+                            if item.get("restaurant_id") is not None
+                            else f"name:{str(item.get('restaurant_name', item.get('name', ''))).casefold()}"
+                        )
+                        for item in found_restaurants
+                    }
+
+                    for menu_item in ranked_items:
+                        restaurant_id = menu_item.get("restaurant_id")
+                        restaurant_name = menu_item.get("restaurant_name")
+
+                        if not restaurant_name:
+                            continue
+
+                        restaurant_key = (
+                            f"id:{restaurant_id}"
+                            if restaurant_id is not None
+                            else f"name:{restaurant_name.casefold()}"
+                        )
+
+                        if restaurant_key in existing_restaurant_keys:
+                            continue
+
+                        found_restaurants.append({
+                            "restaurant_id": restaurant_id,
+                            "restaurant_name": restaurant_name,
+                            "restaurant_rating": menu_item.get("restaurant_rating"),
+                            "distance_km": menu_item.get("distance_km"),
+                        })
+
+                        existing_restaurant_keys.add(restaurant_key)
+
                     result_payload = {
+                        "restaurants": found_restaurants,
                         "menu_items": ranked_items,
                         "total_results": len(ranked_items),
                         "cheapest_price": min(

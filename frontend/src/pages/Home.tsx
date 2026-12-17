@@ -8,6 +8,7 @@ import RestaurantMap from '../components/RestaurantMap'
 import {
   getRestaurants,
   getDiscoveredRestaurants,
+  getSwiggyAddresses,
 } from '../services/api'
 
 import type {
@@ -16,7 +17,9 @@ import type {
 } from '../types/restaurant'
 
 import type { RestaurantFilters } from '../services/api'
-
+import type {
+  SwiggyAddress,
+} from '../services/api'
 function Home() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [discoveredRestaurants, setDiscoveredRestaurants] =
@@ -29,7 +32,7 @@ function Home() {
   const [sortBy, setSortBy] = useState<'name' | 'rating'>('name')
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc')
 
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [locationLoading, setLocationLoading] = useState(false)
   const [locationError, setLocationError] = useState('')
@@ -39,6 +42,11 @@ function Home() {
     latitude: number
     longitude: number
   } | null>(null)
+
+  const [swiggyAddresses, setSwiggyAddresses] = useState<SwiggyAddress[]>([])
+  const [selectedSwiggyAddressId, setSelectedSwiggyAddressId] = useState('')
+  const [addressLoading, setAddressLoading] = useState(false)
+  const [addressError, setAddressError] = useState('')
 
   const fetchRestaurants = useCallback(
     async (filters: RestaurantFilters = {}) => {
@@ -50,7 +58,7 @@ function Home() {
         setRestaurants(data)
       } catch {
         setError('Unable to load restaurants. Please try again.')
-      } finally {
+      } finally { 
         setLoading(false)
       }
     },
@@ -58,8 +66,32 @@ function Home() {
   )
 
   useEffect(() => {
-    fetchRestaurants({})
-  }, [fetchRestaurants])
+  let cancelled = false
+
+  const loadInitialRestaurants = async () => {
+    try {
+      const data = await getRestaurants({})
+
+      if (!cancelled) {
+        setRestaurants(data)
+      }
+    } catch {
+      if (!cancelled) {
+        setError('Unable to load restaurants. Please try again.')
+      }
+    } finally {
+      if (!cancelled) {
+        setLoading(false)
+      }
+    }
+  }
+
+  loadInitialRestaurants()
+
+  return () => {
+    cancelled = true
+  }
+}, [])
 
   const applyFilters = () => {
     setNearbyMode(false)
@@ -109,6 +141,35 @@ function Home() {
           const longitude = position.coords.longitude
 
           setCurrentLocation({ latitude, longitude })
+
+          // Fetch saved Swiggy addresses using current GPS coordinates.
+          setAddressLoading(true)
+          setAddressError('')
+
+          try {
+            const addresses = await getSwiggyAddresses(latitude, longitude)
+
+            setSwiggyAddresses(addresses)
+
+            setSelectedSwiggyAddressId((current) => {
+              if (current && addresses.some((item) => item.address_id === current)) {
+                return current
+              }
+
+              return addresses.length > 0 ? addresses[0].address_id : ''
+            })
+
+            if (addresses.length === 0) {
+              setAddressError('No saved Swiggy addresses were found.')
+            }
+          } catch (error) {
+            console.error('Swiggy address lookup error:', error)
+            setSwiggyAddresses([])
+            setSelectedSwiggyAddressId('')
+            setAddressError('Unable to load saved Swiggy addresses.')
+          } finally {
+            setAddressLoading(false)
+          }
 
           const data = await getDiscoveredRestaurants(
             latitude,
@@ -207,7 +268,11 @@ function Home() {
       {/* AI ASSISTANT */}
       <AIChat
         location={currentLocation}
-        addressId={null}
+        addresses={swiggyAddresses}
+        addressId={selectedSwiggyAddressId}
+        onAddressChange={setSelectedSwiggyAddressId}
+        addressLoading={addressLoading}
+        addressError={addressError}
         onUseLocation={handleUseMyLocation}
       />
 

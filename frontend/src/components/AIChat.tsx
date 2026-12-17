@@ -1,13 +1,13 @@
-
 import { useState } from 'react'
 
 import {
   sendAiMessage,
   type AiMenuItem,
   type AiChatMessage,
+  type AiRestaurant,
+  type SwiggyAddress,
 } from '../services/api'
 
-import type { DiscoveredRestaurant } from '../types/restaurant'
 
 interface Message {
   role: 'user' | 'assistant'
@@ -20,14 +20,23 @@ interface AIChatProps {
     longitude: number
   } | null
 
-  addressId: string | null
+  addresses: SwiggyAddress[]
+  addressId: string
+  onAddressChange: (id: string) => void
+
+  addressLoading: boolean
+  addressError: string
 
   onUseLocation: () => void
 }
 
 function AIChat({
   location,
+  addresses,
   addressId,
+  onAddressChange,
+  addressLoading,
+  addressError,
   onUseLocation,
 }: AIChatProps) {
   const [message, setMessage] = useState('')
@@ -40,13 +49,13 @@ function AIChat({
   ])
 
   const [history, setHistory] = useState<AiChatMessage[]>([])
-  const [results, setResults] = useState<DiscoveredRestaurant[]>([])
+  const [results, setResults] = useState<AiRestaurant[]>([])
   const [menuItems, setMenuItems] = useState<AiMenuItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   // SEND MESSAGE
-  const handleSend = async (e: React.FormEvent) => {
+    const handleSend = async (e: React.FormEvent) => {
     e.preventDefault()
 
     const userMessage = message.trim()
@@ -82,16 +91,20 @@ function AIChat({
         },
       ])
 
+  const userHistoryMessage: AiChatMessage = {
+  role: 'user',
+  content: userMessage,
+}
+
+      const assistantHistoryMessage: AiChatMessage = {
+        role: 'assistant',
+        content: response.reply,
+      }
+
       const updatedHistory: AiChatMessage[] = [
         ...history,
-        {
-          role: 'user' as const,
-          content: userMessage,
-        },
-        {
-          role: 'assistant' as const,
-          content: response.reply,
-        },
+        userHistoryMessage,
+        assistantHistoryMessage,
       ].slice(-12)
 
       setHistory(updatedHistory)
@@ -211,11 +224,16 @@ function AIChat({
           )}
         </div>
 
-        {/* LOCATION STATUS */}
-        {!location && (
-          <div className="border-t border-gray-100 bg-amber-50 px-5 py-3">
+      {/* LOCATION STATUS */}
+      <div className="border-t border-gray-100 bg-amber-50 px-5 py-3">
+        {location ? (
+          <p className="text-sm font-medium text-green-700">
+            ✓ Current GPS location detected
+          </p>
+        ) : (
+          <>
             <p className="mb-2 text-sm text-gray-700">
-              Enable your location to discover nearby restaurants.
+              Enable location to discover nearby restaurants.
             </p>
 
             <button
@@ -223,19 +241,64 @@ function AIChat({
               onClick={onUseLocation}
               className="text-sm font-semibold text-orange-700 hover:text-orange-800"
             >
-              📍 Use My Location
+              📍 Detect My Location
             </button>
-          </div>
+          </>
         )}
+      </div>
 
-        {/* SWIGGY ADDRESS STATUS */}
-        {!addressId && (
-          <div className="border-t border-gray-100 bg-amber-50 px-5 py-3">
-            <p className="text-sm text-gray-700">
-              Select a saved Swiggy delivery address to search live Swiggy menus.
+      {/* SWIGGY ADDRESS SELECTOR */}
+      <div className="border-t border-gray-100 bg-amber-50 px-5 py-4">
+        <label className="mb-2 block text-sm font-semibold text-gray-800">
+          Swiggy Delivery Address
+        </label>
+
+        {addressLoading ? (
+          <p className="text-sm text-gray-600">
+            Loading your saved Swiggy addresses...
+          </p>
+        ) : addresses.length > 0 ? (
+          <>
+            <select
+              value={addressId}
+              onChange={(e) => onAddressChange(e.target.value)}
+              className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+            >
+              <option value="">Select a delivery address</option>
+
+              {addresses.map((address) => (
+                <option
+                  key={address.address_id}
+                  value={address.address_id}
+                >
+                  {address.name} — {address.address || address.category}
+                </option>
+              ))}
+            </select>
+
+            {addressId && (
+              <p className="mt-2 text-xs font-medium text-green-700">
+                ✓ Swiggy address selected
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-gray-600">
+              {addressError ||
+                'Detect your current location to load your saved Swiggy addresses.'}
             </p>
-          </div>
+
+            <button
+              type="button"
+              onClick={onUseLocation}
+              className="mt-2 text-sm font-semibold text-orange-700 hover:text-orange-800"
+            >
+              Load Saved Addresses
+            </button>
+          </>
         )}
+      </div>
 
         {/* MESSAGE INPUT */}
         <form
@@ -359,52 +422,64 @@ function AIChat({
         </div>
       )}
 
-      {/* OSM RESTAURANTS */}
+      {/* RESTAURANT RESULTS */}
       {results.length > 0 && (
         <div className="mt-8">
           <h3 className="mb-4 text-lg font-bold text-gray-900">
-            Nearby Restaurants ({results.length})
+            Restaurants Found ({results.length})
           </h3>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {results.map((restaurant) => (
+            {results.map((restaurant, index) => (
               <div
-                key={restaurant.osm_id}
+                key={
+                  restaurant.restaurant_id ??
+                  restaurant.osm_id ??
+                  index
+                }
                 className="rounded-xl border border-gray-200 bg-white p-4"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <h4 className="font-bold text-gray-900">
-                    {restaurant.name}
-                  </h4>
+                <h4 className="font-bold text-gray-900">
+                  {restaurant.restaurant_name || restaurant.name || 'Restaurant'}
+                </h4>
 
-                  <span className="shrink-0 rounded-full bg-orange-50 px-2 py-1 text-xs font-semibold text-orange-700">
-                    {restaurant.distance_km} km
-                  </span>
-                </div>
+                {restaurant.restaurant_rating != null && (
+                  <p className="mt-2 text-sm text-gray-600">
+                    Rating: ⭐ {restaurant.restaurant_rating.toFixed(1)}
+                  </p>
+                )}
 
-                <p className="mt-2 text-sm text-gray-500">
-                  {restaurant.address || 'Address not available'}
-                </p>
+                {restaurant.distance_km != null && (
+                  <p className="mt-1 text-sm text-gray-600">
+                    Distance: {restaurant.distance_km.toFixed(1)} km
+                  </p>
+                )}
 
-                <p className="mt-2 text-xs text-gray-500">
-                  {restaurant.category || 'Restaurant'} · OpenStreetMap
-                </p>
+                {restaurant.address && (
+                  <p className="mt-2 text-sm text-gray-500">
+                    {restaurant.address}
+                  </p>
+                )}
 
-                <a
-                  href={`https://www.openstreetmap.org/${restaurant.osm_id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-3 inline-block text-sm font-semibold text-orange-600 hover:text-orange-700"
-                >
-                  View on OpenStreetMap →
-                </a>
+                {restaurant.category && (
+                  <p className="mt-2 text-xs text-gray-500">
+                    {restaurant.category}
+                  </p>
+                )}
+
+                {restaurant.osm_id && (
+                  <a
+                    href={`https://www.openstreetmap.org/${restaurant.osm_id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-block text-sm font-semibold text-orange-600 hover:text-orange-700"
+                  >
+                    View on OpenStreetMap →
+                  </a>
+                )}
               </div>
             ))}
           </div>
-
-          <p className="mt-4 text-center text-xs text-gray-500">
-            Data © OpenStreetMap contributors
-          </p>
         </div>
       )}
     </section>
