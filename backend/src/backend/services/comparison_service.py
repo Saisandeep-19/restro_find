@@ -1,7 +1,10 @@
-
 from decimal import Decimal
 
-from backend.utils.price import calculate_effective_price
+from backend.utils.price import (
+    calculate_effective_price,
+    round_money,
+    to_decimal,
+)
 from backend.services.offer_service import (
     calculate_offer_price,
     is_offer_valid,
@@ -17,21 +20,21 @@ def compare_prices(
 
     entered_coupon = (
         coupon_code.strip().upper()
-        if coupon_code
+        if coupon_code and coupon_code.strip()
         else None
     )
 
     for platform in platform_prices:
+        subtotal = to_decimal(platform["price"])
 
-        subtotal = Decimal(str(platform["price"]))
-
-        best_discount = Decimal(str(platform.get("discount", 0)))
+        best_discount = round_money(
+            to_decimal(platform.get("discount", 0))
+        )
         best_offer = None
 
         offers = platform.get("offers", []) or []
 
         for offer in offers:
-
             if not is_offer_valid(offer):
                 continue
 
@@ -41,7 +44,6 @@ def compare_prices(
                 else None
             )
 
-            # Coupon offers require the matching coupon code.
             if offer_coupon and offer_coupon != entered_coupon:
                 continue
 
@@ -54,21 +56,10 @@ def compare_prices(
                 best_discount = discount
                 best_offer = offer
 
-        delivery_fee = Decimal(
-            str(platform.get("delivery_fee") or 0)
-        )
-
-        packaging_fee = Decimal(
-            str(platform.get("packaging_fee") or 0)
-        )
-
-        platform_fee = Decimal(
-            str(platform.get("platform_fee") or 0)
-        )
-
-        tax = Decimal(
-            str(platform.get("tax") or 0)
-        )
+        delivery_fee = to_decimal(platform.get("delivery_fee"))
+        packaging_fee = to_decimal(platform.get("packaging_fee"))
+        platform_fee = to_decimal(platform.get("platform_fee"))
+        tax = to_decimal(platform.get("tax"))
 
         final_price = calculate_effective_price(
             price=subtotal,
@@ -82,12 +73,12 @@ def compare_prices(
         results.append({
             "platform": platform["platform"],
             "item_name": platform.get("item_name", ""),
-            "price": subtotal,
-            "delivery_fee": delivery_fee,
-            "packaging_fee": packaging_fee,
-            "platform_fee": platform_fee,
-            "tax": tax,
-            "discount": best_discount,
+            "price": round_money(subtotal),
+            "delivery_fee": round_money(delivery_fee),
+            "packaging_fee": round_money(packaging_fee),
+            "platform_fee": round_money(platform_fee),
+            "tax": round_money(tax),
+            "discount": round_money(best_discount),
             "offer": best_offer.title if best_offer else None,
             "coupon_code": (
                 best_offer.coupon_code if best_offer else None
@@ -96,6 +87,6 @@ def compare_prices(
             "restaurant_url": platform.get("restaurant_url"),
         })
 
-    results.sort(key=lambda x: x["effective_price"])
+    results.sort(key=lambda result: result["effective_price"])
 
     return results
