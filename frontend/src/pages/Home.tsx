@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from 'react'
+
 import AIChat from '../components/AIChat'
 import SearchBar from '../components/SearchBar'
 import RestaurantCard from '../components/RestaurantCard'
@@ -8,14 +9,15 @@ import RestaurantMap from '../components/RestaurantMap'
 import {
   getRestaurants,
   getDiscoveredRestaurants,
+  getSwiggyAddresses,
+  type RestaurantFilters,
+  type SwiggyAddress,
 } from '../services/api'
 
 import type {
   DiscoveredRestaurant,
   Restaurant,
 } from '../types/restaurant'
-
-import type { RestaurantFilters } from '../services/api'
 
 function Home() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
@@ -39,6 +41,20 @@ function Home() {
     latitude: number
     longitude: number
   } | null>(null)
+
+  // SWIGGY ADDRESS STATE
+
+  const [swiggyAddresses, setSwiggyAddresses] =
+    useState<SwiggyAddress[]>([])
+
+  const [selectedSwiggyAddressId, setSelectedSwiggyAddressId] =
+    useState('')
+
+  const [swiggyAddressLoading, setSwiggyAddressLoading] =
+    useState(false)
+
+  const [swiggyAddressError, setSwiggyAddressError] =
+    useState('')
 
   const fetchRestaurants = useCallback(
     async (filters: RestaurantFilters = {}) => {
@@ -85,6 +101,56 @@ function Home() {
     }
   }, [])
 
+  // LOAD SWIGGY ADDRESSES AFTER GPS IS AVAILABLE
+
+  useEffect(() => {
+    if (!currentLocation) return
+
+    let cancelled = false
+
+    const loadSwiggyAddresses = async () => {
+      setSwiggyAddressLoading(true)
+      setSwiggyAddressError('')
+      setSwiggyAddresses([])
+      setSelectedSwiggyAddressId('')
+
+      try {
+        const addresses = await getSwiggyAddresses(
+          currentLocation.latitude,
+          currentLocation.longitude
+        )
+
+        if (cancelled) return
+
+        setSwiggyAddresses(addresses)
+
+        if (addresses.length === 0) {
+          setSwiggyAddressError(
+            'No saved Swiggy addresses were found.'
+          )
+        }
+      } catch (error) {
+        console.error('Swiggy address loading error:', error)
+
+        if (!cancelled) {
+          setSwiggyAddressError(
+            'Unable to load saved Swiggy addresses. Please try again.'
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setSwiggyAddressLoading(false)
+        }
+      }
+    }
+
+    loadSwiggyAddresses()
+
+    return () => {
+      cancelled = true
+    }
+  }, [currentLocation])
+
   const applyFilters = () => {
     setNearbyMode(false)
     setLocationError('')
@@ -128,12 +194,14 @@ function Home() {
 
     navigator.geolocation.getCurrentPosition(
       async (position) => {
+        const latitude = position.coords.latitude
+        const longitude = position.coords.longitude
+
+        // Keep GPS coordinates separate from the Swiggy address.
+
+        setCurrentLocation({ latitude, longitude })
+
         try {
-          const latitude = position.coords.latitude
-          const longitude = position.coords.longitude
-
-          setCurrentLocation({ latitude, longitude })
-
           const data = await getDiscoveredRestaurants(
             latitude,
             longitude,
@@ -175,6 +243,7 @@ function Home() {
   return (
     <div className="min-h-screen overflow-x-hidden bg-[#fafafa]">
       {/* HERO SECTION */}
+
       <section className="relative overflow-hidden bg-gradient-to-br from-orange-50 via-orange-50 to-amber-100">
         <div className="mx-auto max-w-7xl px-4 py-14 text-center sm:px-6 sm:py-20 md:py-28">
           <span className="mb-6 inline-block rounded-full bg-white px-4 py-2 text-xs font-semibold text-orange-600 shadow-sm sm:mb-7 sm:px-5 sm:text-sm">
@@ -202,6 +271,7 @@ function Home() {
           </div>
 
           {/* GPS LOCATION BUTTON */}
+
           <div className="mt-5">
             <button
               onClick={handleUseMyLocation}
@@ -229,12 +299,19 @@ function Home() {
       </section>
 
       {/* AI ASSISTANT */}
+
       <AIChat
         location={currentLocation}
+        swiggyAddresses={swiggyAddresses}
+        selectedSwiggyAddressId={selectedSwiggyAddressId}
+        onSwiggyAddressChange={setSelectedSwiggyAddressId}
+        swiggyAddressLoading={swiggyAddressLoading}
+        swiggyAddressError={swiggyAddressError}
         onUseLocation={handleUseMyLocation}
       />
 
       {/* RESTAURANT SECTION */}
+
       <main
         id="restaurants"
         className="mx-auto max-w-7xl scroll-mt-24 px-4 py-12 sm:px-6 sm:py-16"
@@ -259,6 +336,7 @@ function Home() {
           </div>
 
           {/* FILTERS */}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex lg:flex-wrap">
             <select
               value={category}
@@ -336,6 +414,7 @@ function Home() {
         </div>
 
         {/* RESULTS COUNT */}
+
         <div className="mb-6 flex items-center justify-between">
           <p className="text-sm text-gray-500">
             {loading || locationLoading
@@ -347,6 +426,7 @@ function Home() {
         </div>
 
         {/* LOADING */}
+
         {(loading || locationLoading) && (
           <div className="py-20 text-center">
             <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-orange-200 border-t-orange-600" />
@@ -359,6 +439,7 @@ function Home() {
         )}
 
         {/* DATABASE ERROR */}
+
         {!loading && !locationLoading && error && !nearbyMode && (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center sm:p-8">
             <p className="text-red-600">{error}</p>
@@ -373,6 +454,7 @@ function Home() {
         )}
 
         {/* NEARBY RESTAURANTS MAP */}
+
         {!loading && !locationLoading && nearbyMode && currentLocation && (
           <div className="mb-8 overflow-hidden rounded-2xl border border-gray-200 shadow-sm">
             <RestaurantMap
@@ -385,6 +467,7 @@ function Home() {
         )}
 
         {/* OSM EMPTY STATE */}
+
         {!loading &&
           !locationLoading &&
           nearbyMode &&
@@ -403,6 +486,7 @@ function Home() {
           )}
 
         {/* OSM DISCOVERED RESTAURANT CARDS */}
+
         {!loading &&
           !locationLoading &&
           nearbyMode &&
@@ -451,6 +535,7 @@ function Home() {
           )}
 
         {/* DATABASE EMPTY STATE */}
+
         {!loading &&
           !locationLoading &&
           !nearbyMode &&
@@ -470,6 +555,7 @@ function Home() {
           )}
 
         {/* DATABASE RESTAURANT CARDS */}
+
         {!loading &&
           !locationLoading &&
           !nearbyMode &&
@@ -485,6 +571,7 @@ function Home() {
           )}
 
         {/* OSM ATTRIBUTION */}
+
         {nearbyMode && (
           <p className="mt-8 text-center text-xs text-gray-500">
             Map and restaurant data ©{' '}
@@ -501,6 +588,7 @@ function Home() {
       </main>
 
       {/* ABOUT SECTION */}
+
       <section
         id="about"
         className="scroll-mt-24 border-t border-orange-100 bg-orange-50"
@@ -519,6 +607,7 @@ function Home() {
       </section>
 
       {/* FOOTER */}
+
       <footer className="bg-gray-950 text-gray-300">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-5 px-4 py-9 sm:px-6 md:flex-row">
           <div className="text-center md:text-left">

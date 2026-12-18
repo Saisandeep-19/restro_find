@@ -6,6 +6,7 @@ import {
   type AiMenuItem,
   type AiChatMessage,
   type AiRestaurant,
+  type SwiggyAddress,
 } from '../services/api'
 
 interface Message {
@@ -19,10 +20,24 @@ interface AIChatProps {
     longitude: number
   } | null
 
+  swiggyAddresses: SwiggyAddress[]
+  selectedSwiggyAddressId: string
+  onSwiggyAddressChange: (addressId: string) => void
+  swiggyAddressLoading: boolean
+  swiggyAddressError: string
+
   onUseLocation: () => void
 }
 
-function AIChat({ location, onUseLocation }: AIChatProps) {
+function AIChat({
+  location,
+  swiggyAddresses,
+  selectedSwiggyAddressId,
+  onSwiggyAddressChange,
+  swiggyAddressLoading,
+  swiggyAddressError,
+  onUseLocation,
+}: AIChatProps) {
   const [message, setMessage] = useState('')
 
   const [messages, setMessages] = useState<Message[]>([
@@ -37,6 +52,12 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
   const [menuItems, setMenuItems] = useState<AiMenuItem[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+
+  const selectedAddress = swiggyAddresses.find(
+    (address) => address.id === selectedSwiggyAddressId
+  )
+
+  // SEND MESSAGE
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -62,6 +83,7 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
         userMessage,
         location?.latitude,
         location?.longitude,
+        selectedSwiggyAddressId || undefined,
         history
       )
 
@@ -73,22 +95,17 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
         },
       ])
 
-      const userHistoryMessage: AiChatMessage = {
-        role: 'user',
-        content: userMessage,
-      }
-
-      const assistantHistoryMessage: AiChatMessage = {
-        role: 'assistant',
-        content: response.reply,
-      }
-
       const updatedHistory: AiChatMessage[] = [
         ...history,
-        userHistoryMessage,
-        assistantHistoryMessage,
-      ].slice(-12)
-
+        {
+          role: 'user' as const,
+          content: message,
+        },
+        {
+          role: 'assistant' as const,
+          content: response.reply,
+        },
+      ]
       setHistory(updatedHistory)
       setResults(response.restaurants || [])
       setMenuItems(response.menu_items || [])
@@ -102,6 +119,8 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
       setLoading(false)
     }
   }
+
+  // NEW CHAT
 
   const handleNewChat = () => {
     setMessages([
@@ -124,6 +143,7 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
       className="mx-auto max-w-5xl px-4 py-14 sm:px-6"
     >
       {/* HEADER */}
+
       <div className="mb-7 text-center">
         <p className="text-sm font-semibold uppercase tracking-wider text-orange-600">
           Powered by Gemini
@@ -139,8 +159,10 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
       </div>
 
       {/* CHAT WINDOW */}
+
       <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
         {/* CHAT HEADER */}
+
         <div className="flex items-center justify-between border-b border-gray-100 bg-orange-50 px-5 py-4">
           <div>
             <h3 className="font-bold text-gray-900">
@@ -168,7 +190,119 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
           </div>
         </div>
 
+        {/* LOCATION STATUS */}
+
+        <div className="border-b border-gray-100 bg-amber-50 px-5 py-4">
+          {location ? (
+            <p className="text-sm font-medium text-green-700">
+              ✓ Current GPS location detected
+            </p>
+          ) : (
+            <>
+              <p className="mb-2 text-sm text-gray-700">
+                Enable location to discover nearby restaurants and load
+                your saved Swiggy addresses.
+              </p>
+
+              <button
+                type="button"
+                onClick={onUseLocation}
+                className="text-sm font-semibold text-orange-700 hover:text-orange-800"
+              >
+                📍 Detect My Location
+              </button>
+            </>
+          )}
+
+          {/* SWIGGY ADDRESS SELECTOR */}
+
+          <div className="mt-4 border-t border-amber-200 pt-4">
+            <label
+              htmlFor="swiggy-address"
+              className="mb-2 block text-sm font-semibold text-gray-800"
+            >
+              Swiggy delivery address
+            </label>
+
+            {!location && (
+              <p className="text-xs text-gray-600">
+                Detect your GPS location first to load your saved addresses.
+              </p>
+            )}
+
+            {location && swiggyAddressLoading && (
+              <p className="text-sm text-gray-600">
+                Loading your saved Swiggy addresses...
+              </p>
+            )}
+
+            {location &&
+              !swiggyAddressLoading &&
+              swiggyAddresses.length > 0 && (
+                <>
+                  <select
+                    id="swiggy-address"
+                    value={selectedSwiggyAddressId}
+                    onChange={(e) =>
+                      onSwiggyAddressChange(e.target.value)
+                    }
+                    className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-800 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+                  >
+                    <option value="">
+                      Select a saved delivery address
+                    </option>
+
+                    {swiggyAddresses.map((address) => (
+                      <option
+                        key={address.id}
+                        value={address.id}
+                      >
+                        {address.addressTag || address.addressCategory || 'Address'}
+                        {' — '}
+                        {address.addressLine}
+                      </option>
+                    ))}
+                  </select>
+
+                  {selectedAddress && (
+                    <p className="mt-2 text-xs text-green-700">
+                      ✓ Selected: {selectedAddress.addressTag || 'Saved address'}
+                    </p>
+                  )}
+                </>
+              )}
+
+            {location &&
+              !swiggyAddressLoading &&
+              swiggyAddresses.length === 0 && (
+                <p className="text-sm text-red-600">
+                  {swiggyAddressError ||
+                    'No saved Swiggy addresses are available.'}
+                </p>
+              )}
+
+            {location && swiggyAddressLoading === false &&
+              swiggyAddresses.length > 0 && swiggyAddressError && (
+                <p className="mt-2 text-xs text-red-600">
+                  {swiggyAddressError}
+                </p>
+              )}
+
+            {!location && swiggyAddressError && (
+              <p className="mt-2 text-xs text-red-600">
+                {swiggyAddressError}
+              </p>
+            )}
+
+            <p className="mt-2 text-xs text-gray-500">
+              This address is used for live Swiggy food searches. GPS
+              location is used separately for nearby restaurant discovery.
+            </p>
+          </div>
+        </div>
+
         {/* MESSAGES */}
+
         <div className="max-h-96 space-y-4 overflow-y-auto p-5">
           {messages.map((item, index) => (
             <div
@@ -204,30 +338,8 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
           )}
         </div>
 
-        {/* LOCATION STATUS */}
-        <div className="border-t border-gray-100 bg-amber-50 px-5 py-3">
-          {location ? (
-            <p className="text-sm font-medium text-green-700">
-              ✓ Current GPS location detected
-            </p>
-          ) : (
-            <>
-              <p className="mb-2 text-sm text-gray-700">
-                Enable location to discover nearby restaurants.
-              </p>
-
-              <button
-                type="button"
-                onClick={onUseLocation}
-                className="text-sm font-semibold text-orange-700 hover:text-orange-800"
-              >
-                📍 Detect My Location
-              </button>
-            </>
-          )}
-        </div>
-
         {/* MESSAGE INPUT */}
+
         <form
           onSubmit={handleSend}
           className="flex gap-2 border-t border-gray-100 p-4"
@@ -252,6 +364,7 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
       </div>
 
       {/* DISH RESULTS */}
+
       {menuItems.length > 0 && (
         <div className="mt-8">
           <div className="mb-4">
@@ -289,21 +402,21 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
                 </div>
 
                 <p className="mt-4 text-2xl font-bold text-orange-600">
-                  ₹{item.price.toFixed(0)}
+                  ₹{Number(item.price).toFixed(0)}
                 </p>
 
                 <div className="mt-3 space-y-2 text-sm text-gray-600">
                   <p>
                     Rating:{' '}
                     {item.restaurant_rating !== null
-                      ? `⭐ ${item.restaurant_rating.toFixed(1)}`
+                      ? `⭐ ${Number(item.restaurant_rating).toFixed(1)}`
                       : 'Not available'}
                   </p>
 
                   <p>
                     Distance:{' '}
                     {item.distance_km !== null
-                      ? `${item.distance_km.toFixed(1)} km`
+                      ? `${Number(item.distance_km).toFixed(1)} km`
                       : 'Not available'}
                   </p>
 
@@ -348,6 +461,7 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
       )}
 
       {/* RESTAURANT RESULTS */}
+
       {results.length > 0 && (
         <div className="mt-8">
           <h3 className="mb-4 text-lg font-bold text-gray-900">
@@ -372,13 +486,13 @@ function AIChat({ location, onUseLocation }: AIChatProps) {
 
                 {restaurant.restaurant_rating != null && (
                   <p className="mt-2 text-sm text-gray-600">
-                    Rating: ⭐ {restaurant.restaurant_rating.toFixed(1)}
+                    Rating: ⭐ {Number(restaurant.restaurant_rating).toFixed(1)}
                   </p>
                 )}
 
                 {restaurant.distance_km != null && (
                   <p className="mt-1 text-sm text-gray-600">
-                    Distance: {restaurant.distance_km.toFixed(1)} km
+                    Distance: {Number(restaurant.distance_km).toFixed(1)} km
                   </p>
                 )}
 
