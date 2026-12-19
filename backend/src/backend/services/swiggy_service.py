@@ -1,6 +1,8 @@
 
 import asyncio
 import base64
+import asyncio
+import base64
 import ctypes
 import hashlib
 import json
@@ -8,12 +10,20 @@ import secrets
 import threading
 import time
 import webbrowser
+import os
+import sys
 
-from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import urlencode, urlparse, parse_qs
 
+import httpx
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
+
+if sys.platform == "win32":
+    from ctypes import wintypes
 import httpx
 
 from mcp import ClientSession
@@ -33,40 +43,41 @@ token_lock = threading.Lock()
 
 # ---------------- WINDOWS DPAPI ----------------
 
-class DATA_BLOB(ctypes.Structure):
-    _fields_ = [
-        ("cbData", wintypes.DWORD),
-        ("pbData", ctypes.POINTER(ctypes.c_ubyte))
+if sys.platform == "win32":
+
+    class DATA_BLOB(ctypes.Structure):
+        _fields_ = [
+            ("cbData", wintypes.DWORD),
+            ("pbData", ctypes.POINTER(ctypes.c_ubyte))
+        ]
+
+    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    crypt32.CryptProtectData.argtypes = [
+        ctypes.POINTER(DATA_BLOB),
+        wintypes.LPCWSTR,
+        ctypes.POINTER(DATA_BLOB),
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(DATA_BLOB)
     ]
+    crypt32.CryptProtectData.restype = wintypes.BOOL
 
+    crypt32.CryptUnprotectData.argtypes = [
+        ctypes.POINTER(DATA_BLOB),
+        ctypes.POINTER(wintypes.LPWSTR),
+        ctypes.POINTER(DATA_BLOB),
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(DATA_BLOB)
+    ]
+    crypt32.CryptUnprotectData.restype = wintypes.BOOL
 
-crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-
-crypt32.CryptProtectData.argtypes = [
-    ctypes.POINTER(DATA_BLOB),
-    wintypes.LPCWSTR,
-    ctypes.POINTER(DATA_BLOB),
-    wintypes.LPVOID,
-    wintypes.LPVOID,
-    wintypes.DWORD,
-    ctypes.POINTER(DATA_BLOB)
-]
-crypt32.CryptProtectData.restype = wintypes.BOOL
-
-crypt32.CryptUnprotectData.argtypes = [
-    ctypes.POINTER(DATA_BLOB),
-    ctypes.POINTER(wintypes.LPWSTR),
-    ctypes.POINTER(DATA_BLOB),
-    wintypes.LPVOID,
-    wintypes.LPVOID,
-    wintypes.DWORD,
-    ctypes.POINTER(DATA_BLOB)
-]
-crypt32.CryptUnprotectData.restype = wintypes.BOOL
-
-kernel32.LocalFree.argtypes = [ctypes.c_void_p]
-kernel32.LocalFree.restype = ctypes.c_void_p
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
 
 
 def make_blob(data):
@@ -81,6 +92,11 @@ def make_blob(data):
 
 
 def save_tokens(token_data):
+    if sys.platform != "win32":
+        raise RuntimeError(
+            "Swiggy token storage is not configured on this platform."
+        )
+
     raw_data = json.dumps(token_data).encode("utf-8")
 
     input_blob, input_buffer = make_blob(raw_data)
@@ -108,6 +124,42 @@ def save_tokens(token_data):
 
 
 def load_tokens():
+    if sys.platform != "win32":
+        return None
+
+    if not TOKEN_FILE.exists():
+        return None
+
+    encrypted_data = TOKEN_FILE.read_bytes()
+    input_blob, input_buffer = make_blob(encrypted_data)
+
+    output_blob = DATA_BLOB()
+    description = wintypes.LPWSTR()
+
+    success = crypt32.CryptUnprotectData(
+        ctypes.byref(input_blob),
+        ctypes.byref(description),
+        None,
+        None,
+        None,
+        0,
+        ctypes.byref(output_blob)
+    )
+
+    if not success:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    try:
+        raw_data = ctypes.string_at(
+            output_blob.pbData,
+            output_blob.cbData
+        )
+        return json.loads(raw_data.decode("utf-8"))
+    finally:
+        kernel32.LocalFree(output_blob.pbData)
+
+        if description:
+            kernel32.LocalFree(description)
     if not TOKEN_FILE.exists():
         return None
 
@@ -280,6 +332,12 @@ def refresh_tokens(tokens):
 
 
 def get_access_token():
+    if sys.platform != "win32":
+        raise RuntimeError(
+            "Swiggy authentication is currently available only "
+            "in the local Windows environment."
+        )
+
     with token_lock:
         tokens = load_tokens()
 
@@ -295,7 +353,6 @@ def get_access_token():
 
         tokens = authenticate()
         return tokens["access_token"]
-
 
 # ---------------- MCP HELPERS ----------------
 
