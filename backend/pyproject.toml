@@ -16,7 +16,7 @@ dependencies = [
     "mcp>=1,<2",
     "psycopg[binary]>=3.3.6",
     "pydantic-settings>=2.15.0",
-    "pywin32>=312",
+    "pywin32==312; sys_platform == 'win32'",
     "sqlalchemy>=2.0.54",
     "uvicorn[standard]>=0.53.0",
 ]
